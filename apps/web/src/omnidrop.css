@@ -20,7 +20,7 @@
 }
 .drop-zone svg{width:36px;height:36px;color:var(--muted-2);margin-bottom:16px;stroke-width:1.2}
 .drop-zone h2{
-  font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  font-family:var(--font-ui);
   font-size:16px;font-weight:500;letter-spacing:-.01em;
   margin-bottom:6px;color:var(--ink)
 }
@@ -42,7 +42,7 @@
 }
 .drop-overlay svg{width:48px;height:48px;color:var(--accent);margin-bottom:16px;stroke-width:1.1}
 .drop-overlay h2{
-  font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  font-family:var(--font-ui);
   font-size:20px;font-weight:600;color:var(--ink);margin-bottom:8px
 }
 .drop-overlay p{font-size:13px;color:var(--muted)}
@@ -100,8 +100,8 @@
   background:var(--accent-dim);color:var(--accent);
   padding:3px 7px;border-radius:4px;flex-shrink:0
 }
-.state-failed,.state-interrupted{background:var(--surface-2);color:var(--bronze)}
-.state-completed{background:var(--surface);color:var(--accent)}
+.state-failed{background:var(--danger-surface);color:var(--danger)}.state-interrupted{background:var(--warning-surface);color:var(--warning)}
+.state-completed{background:var(--success-surface);color:var(--success)}
 .transfer-row progress{display:block;width:100%;height:3px;border:0;border-radius:2px;background:var(--line);accent-color:var(--accent)}
 .transfer-row progress::-webkit-progress-bar{background:var(--line);border-radius:2px}
 .transfer-row progress::-webkit-progress-value{background:var(--accent);border-radius:2px}
@@ -116,7 +116,7 @@
 /* ─── Activity empty ─────────────────────────────────── */
 .activity-empty{padding:32px 28px 28px;text-align:center}
 .activity-empty h2{
-  font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  font-family:var(--font-ui);
   font-size:15px;font-weight:500;margin-bottom:6px;color:var(--ink)
 }
 .activity-empty p{font-size:13px;color:var(--muted);margin-bottom:0}
@@ -148,7 +148,7 @@
 /* Inclusion controls must never inherit full-width text input sizing. */
 .project-file-list label{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:start;gap:12px;padding:12px 4px;color:var(--ink)}
 .project-file-list input[type=checkbox]{width:18px;height:18px;min-height:0;margin:2px 0;accent-color:var(--accent)}
-.project-path{min-width:0;overflow-wrap:anywhere;font-family:Consolas,monospace;font-size:13px}.inclusion-state{font-size:11px;color:var(--accent)}
+.project-path{min-width:0;overflow-wrap:anywhere;font-family:var(--font-technical);font-size:13px}.inclusion-state{font-size:11px;color:var(--accent)}
 .col-action{min-width:175px}.col-action button,.col-action a{display:inline-flex;margin:4px 8px;padding:8px;border:1px solid var(--line);border-radius:6px}
 .project-received{background:var(--surface);padding:20px;border-radius:8px}.project-received h3{color:var(--accent)}
 @media(max-width:600px){.project-file-list label{grid-template-columns:20px minmax(0,1fr)}.inclusion-state{grid-column:2}.col-action{min-width:120px}}

@@ -1,3 +1,4 @@
+import {validateIntentHandoffs} from './intent-handoff.mjs';
 export const intentId=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 export function intentPath(value){
  if(typeof value!=='string'||value.length>180||/^[\\/]|^[a-z]:/i.test(value)||/[\x00-\x1f<>:"|?*]/.test(value))throw Error('Use project-relative paths without drive letters or traversal.');
@@ -19,6 +20,7 @@ export function intentCollisions(candidate,records,principalId,now=Date.now()){
  return records.filter(item=>item.id!==candidate.id&&item.participantId!==principalId&&item.status==='active'&&Date.parse(item.expiresAt)>now).map(item=>({item,...overlaps(candidate,item)})).filter(item=>item.paths.length||item.modules.length);
 }
 export function validIntent(record){
+ validateIntentHandoffs(record);
  if(!record||record.schemaVersion!==1||!intentId(record.id)||!intentId(record.projectId)||(record.contextId!==undefined&&!intentId(record.contextId))||!intentId(record.participantId)||typeof record.displayName!=='string'||record.displayName.length>120||!['active','resolved','cancelled','stale','revoked'].includes(record.status)||!Number.isInteger(record.version)||record.version<1||!Number.isInteger(record.revision)||record.revision<1||!Array.isArray(record.notes)||record.notes.length>12)throw Error('Invalid intention record.');
  const canonical=intentFields(record);for(const field of ['createdAt','updatedAt','expiresAt'])if(!Number.isFinite(Date.parse(record[field])))throw Error('Invalid intention timestamp.');
  for(const note of record.notes)if(!intentId(note.participantId)||!['acknowledge','coordinate'].includes(note.kind)||typeof note.text!=='string'||note.text.length>400||typeof note.displayName!=='string'||note.displayName.length>120||!Number.isFinite(Date.parse(note.at)))throw Error('Invalid coordination note.');

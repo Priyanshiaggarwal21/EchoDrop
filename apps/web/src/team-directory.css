@@ -1,0 +1,43 @@
+/* Project-first, team-aware, action-oriented: no new palette or nested sidebar. */
+.start-work-menu{position:relative;flex-shrink:0}
+.start-work-menu>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:42px;padding:8px 15px;border:1px solid var(--control-border);border-radius:6px;font:600 14px/1.3 var(--font-ui);color:var(--ink);background:var(--surface)}
+.start-work-menu>summary::-webkit-details-marker{display:none}
+.start-work-menu[open]>summary{background:var(--selection-surface)}
+.start-work-menu>nav{position:absolute;z-index:55;top:calc(100% + 7px);left:0;min-width:220px;background:var(--surface-raised);border:1px solid var(--line-2);border-radius:8px;padding:7px;display:grid;gap:2px}
+.start-work-menu>nav button{min-height:44px;text-align:left;padding:9px 12px;background:transparent;color:var(--ink);border:0;border-radius:5px;font-weight:500;font-size:14px}
+.start-work-menu>nav button:hover,.start-work-menu>nav button:focus-visible{background:var(--surface-hover)}
+.home-start-section{margin-block:0 28px;padding-block:12px 20px;border-bottom:1px solid var(--line)}
+.home-start-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.home-start-actions button{min-height:94px;text-align:left;display:flex;flex-direction:column;justify-content:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:14px 18px;color:var(--ink)}
+.home-start-actions button:hover,.home-start-actions button:focus-visible{border-color:var(--control-border);background:var(--surface-hover)}
+.home-start-actions strong{font-weight:600;font-size:15px}
+.home-start-actions span{color:var(--muted);font-size:13px;line-height:1.4}
+.team-directory,.join-work{max-width:1080px;margin:0 auto;padding:clamp(22px,4vw,54px)}
+.team-directory h2,.join-work h2{font-size:clamp(26px,3vw,38px);line-height:1.16;letter-spacing:-.04em}
+.team-directory-intro{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:30px}
+.team-directory-intro>p,.join-work>p{width:100%;max-width:660px;color:var(--muted);line-height:1.55}
+.team-directory-intro .eyebrow{margin-bottom:0}
+.team-directory-intro h2{width:100%;margin-bottom:0}
+.team-directory-intro>.button{margin-left:auto}
+.team-directory input,.team-directory select,.join-work select{min-height:44px;font-size:16px;width:100%;max-width:540px;border:1px solid var(--control-border);border-radius:6px;background:var(--surface-raised);color:var(--ink);padding:9px 12px}
+.team-directory label,.join-work label{display:grid;gap:8px;font-size:14px;font-weight:500}
+.team-create-form,.team-associate-form{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:24px;display:grid;gap:16px;margin:18px 0 24px;max-width:660px}
+.team-create-form>.button,.team-associate-form>.button{justify-self:start}
+.team-directory-search{margin-bottom:16px;max-width:360px}
+.team-directory-list{padding:0;list-style:none;margin:18px 0;display:grid;gap:10px}
+.team-directory-list>li{border:1px solid var(--line);background:var(--surface-raised);border-radius:7px;padding:18px 20px;display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.team-directory-list>li>div{min-width:0;flex:1}
+.team-directory-list strong{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.team-directory-list p{margin:5px 0}
+.team-directory-links{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:10px}
+.team-form-actions{display:flex;gap:12px;flex-wrap:wrap}
+.join-work-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:32px}
+.join-work-options>section{padding:24px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.join-work-options h3{font-size:19px;font-weight:600;margin-bottom:12px}
+.join-work-options p{color:var(--muted);font-size:14px;line-height:1.55}
+.join-work-options form{display:grid;gap:16px;margin-top:22px}
+.join-work-options form>.button{justify-self:start}
+:where(.start-work-menu,.team-directory,.join-work,.home-start-actions) :focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px}
+@media(max-width:900px){.home-start-actions{grid-template-columns:1fr}.join-work-options{grid-template-columns:1fr}}
+@media(max-width:720px){.start-work-menu>summary{padding:8px 10px}.start-work-menu>nav{left:auto;right:0}.team-directory,.join-work{padding:18px}.team-directory-list>li{padding:16px}}
+@media(prefers-reduced-motion:reduce){.start-work-menu *,.team-directory *,.join-work *{scroll-behavior:auto}}

@@ -30,8 +30,12 @@ export function validEnvironment(r){
 }
 export const environmentClientModel={validateRecord:validEnvironment,validateFields:environmentFields,kinds:['create','revise','resolve','retest'],fieldKinds:['create','revise'],sharedKinds:[],textKinds:[],requiredTextKinds:[],textLimit:0,prefix:'environment'};
 export function compareEnvironments(reference,actual){
- const a=environmentFields(reference),b=environmentFields(actual),issues=[];const add=(severity,field,expected,observed,guidance)=>issues.push({severity,field,expected,observed,guidance});
- for(const k of ['platform','arch','release'])if(a.system[k]!==b.system[k])add(k==='arch'?'warning':'info',k,a.system[k],b.system[k],'Check native dependency and platform support; differences alone do not prove failure.');
+ return compareEnvironmentEvidence(environmentFields(reference),environmentFields(actual));
+}
+// Callers validate their capture format first. Browser captures can omit unobserved system fields.
+export function compareEnvironmentEvidence(a,b){
+ const issues=[];const add=(severity,field,expected,observed,guidance)=>issues.push({severity,field,expected,observed,guidance});
+ for(const k of ['platform','arch','release'])if(a.system[k]!==b.system[k])add(k==='arch'?'warning':'info',k,a.system[k]??'not captured',b.system[k]??'not captured','Check native dependency and platform support; differences alone do not prove failure.');
  for(const x of a.dependencies){const y=b.dependencies.find(d=>d.name===x.name);if(!y||y.installed==='missing'||y.state==='missing')add(y?.state==='mismatch'?'blocker':y?.installed==='missing'||y?.state==='missing'?'blocker':'info',x.name,x.installed,y?.installed??'not captured',y?.state==='mismatch'?'Declared range and installed version are incompatible.':'Verify the declared dependency in the local manifest and use the reviewed lockfile with your project package manager. No installation was run.');else if(y.state==='mismatch')add('blocker',x.name,y.required,y.installed,y.reason??'Declared range and installed version are incompatible.');else if(x.installed!==y.installed&&!['unknown','redacted'].includes(x.installed)&&!['unknown','redacted'].includes(y.installed))add('warning',x.name,x.installed,y.installed,'Compare installed versions and lockfile; a version difference is not itself proof of incompatibility.');if(y&&x.required!==y.required)add('warning',x.name+' requirement',x.required,y.required,'Reconcile manifest requirements before reinstalling.');}
  for(const x of a.locks){const y=b.locks.find(l=>l.name===x.name);if(x.sha256!==y?.sha256)add('warning',x.name,x.sha256,y?.sha256??'not captured','Confirm both collaborators use the same reviewed lockfile and project revision.');}
  for(const k of new Set([...Object.keys(a.config),...Object.keys(b.config)]))if(a.config[k]!==b.config[k])add('warning',k,a.config[k]??'not captured',b.config[k]??'not captured','Review the selected configuration or declared toolchain requirement together.');

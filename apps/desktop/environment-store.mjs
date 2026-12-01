@@ -12,7 +12,10 @@ export function createEnvironmentStore(file,collaboration,{now=Date.now,protecti
   if(count>1000||ops>5000)throw Error();return data;
  }catch(e){if(e.code==='ENOENT')return{version:1,epoch:randomUUID(),scopes:[]};throw Error('Protected environment registry is corrupt or unavailable. Original data preserved.');}}
  async function save(data){if(!protection)throw Error('OS-protected storage is required.');const dir=path.dirname(file);await fs.mkdir(dir,{recursive:true});if((await fs.lstat(dir)).isSymbolicLink())throw Error('Unsafe environment storage.');const text=JSON.stringify(data);if(Buffer.byteLength(text)>8*1024*1024)throw Error('Environment storage capacity reached.');await writeAtomic(file,{version:1,sealed:protection.seal(text)});}
- return{handle:async(fingerprint,request)=>{
+ return{migrationJournal:async projectId=>{
+  const data=await load(),scopes=data.scopes.filter(s=>s.projectId===projectId);
+  return {epoch:scopes.length?data.epoch:null,scopes};
+ },handle:async(fingerprint,request)=>{
   if(!request||request.version!==1||!['environment-sync','environment-mutate'].includes(request.action)||Object.keys(request).some(k=>!['version','action','projectId','contextId','epoch','since','operation'].includes(k)))throw Error('Unsupported environment request.');
   const op=request.operation;let fields;
   if(request.action==='environment-mutate'){
@@ -33,7 +36,7 @@ export function createEnvironmentStore(file,collaboration,{now=Date.now,protecti
    const hash=createHash('sha256').update(JSON.stringify({id:op.id,recordId:op.recordId,kind:op.kind,baseVersion:op.baseVersion,...(fields?{fields}:{})})).digest('hex'),prior=scope.operations.find(o=>o.id===op.id);
    if(prior){if(prior.actor!==auth.principalId||prior.hash!==hash)throw Error('Operation already bound.');return{accepted:true,id:op.recordId};}
    let r=scope.records.find(r=>r.id===op.recordId);if(r&&r.participantId!==auth.principalId)throw Error('Only the snapshot author may revise or record resolution.');
-   if((!r&&op.kind!=='create')||(r&&op.kind==='create')||(r&&r.version!==op.baseVersion)||(!r&&op.baseVersion!==0))return{conflict:true,current:null};
+   if((!r&&op.kind!=='create')||(r&&op.kind==='create')||(r&&r.version!==op.baseVersion)||(!r&&op.baseVersion!==0))return{conflict:true,current:r??null};
    if(data.scopes.reduce((n,s)=>n+s.operations.length,0)>=5000)throw Error('Operation capacity reached.');
    if(!r){if(scope.records.length>=100||data.scopes.reduce((n,s)=>n+s.records.length,0)>=1000)throw Error('Snapshot capacity reached.');r={schemaVersion:1,id:op.recordId,projectId:scope.projectId,...(scope.contextId?{contextId:scope.contextId}:{}),participantId:auth.principalId,displayName:auth.displayName,createdAt:stamp(),updatedAt:stamp(),version:0,revision:0,contentVersion:0,authorActive:true,fields,history:[],reviews:[],status:'open'};scope.records.push(r);}
    if(fields){if(r.history.length>=20)throw Error('Maximum 20 versions; publish a new snapshot.');r.contentVersion++;r.fields=fields;r.authorActive=true;r.status='open';r.history.push({contentVersion:r.contentVersion,actorId:auth.principalId,at:stamp(),fields:structuredClone(fields)});}

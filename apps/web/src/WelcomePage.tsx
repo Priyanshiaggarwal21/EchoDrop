@@ -1,271 +1,877 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './welcome.css';
 
-const steps = [
-  ['Organize with clarity', 'Bring your projects, files and context into one focused workspace.'],
-  ['Collaborate effortlessly', 'Keep your people connected and your work moving together.'],
-  ['Move files, your way', 'Share and receive files across devices and networks.'],
-  ['Test and build with confidence', 'Connect your development workflow, from first idea to final build.'],
-  ['Keep your progress safe', 'Keep the history and context you need to pick up where you left off.'],
-];
-const capabilities = [
-  ['Organize', 'Keep all your projects, files and context in one place.', 'M3 7h7l2 2h9v11H3z M3 7V4h7l2 3'],
-  ['Collaborate', 'Work together with clarity and control.', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M16 4a4 4 0 0 1 0 8 M22 21v-2a4 4 0 0 0-3-3.87 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0'],
-  ['Transfer', 'Share and receive files across devices and networks.', 'M3 7h18m-5-5 5 5-5 5 M21 17H3m5-5-5 5 5 5'],
-  ['Develop', 'Set up, integrate and move faster.', 'm7 6-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18'],
-  ['Test', 'Find issues early with an integrated testing lab.', 'M9 3h6 M10 3v7l-6 9a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2l-6-9V3 M7 16h10'],
-  ['Stay on Track', 'Preserve progress with project history and continuity tools.', 'M3 11a9 9 0 1 1 2.5 7 M3 4v7h7 M12 7v5l3 2'],
-];
-
-function WelcomeBackdrop() {
-  return <div className="welcome-backdrop" aria-hidden="true">
-    {/* Pearl white base mesh */}
-    <div className="welcome-light-mesh" />
-
-    {/* Midnight navy base mesh */}
-    <div className="welcome-dark-mesh" />
-
-    {/* ── Pearl Aurora light wave geometry ──────────────────────────────
-        Three layered wave bands flowing bottom-left → top-right:
-        (1) Wide soft azure/ice fill  (2) Royal blue/cyan tinted  (3) Soft violet accent
-        Plus crisp 1-2px edge lines matching the reference exactly.
-    ─────────────────────────────────────────────────────────────────── */}
-    <svg className="welcome-light-flow" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <linearGradient id="pa-azure" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#EAF1FF" stopOpacity="0"/>
-          <stop offset=".22" stopColor="#D6E6FF" stopOpacity=".8"/>
-          <stop offset=".5"  stopColor="#EAF1FF" stopOpacity=".92"/>
-          <stop offset=".75" stopColor="#D6E6FF" stopOpacity=".6"/>
-          <stop offset="1"   stopColor="#FFFFFF"  stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="pa-royal" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#2456A6" stopOpacity="0"/>
-          <stop offset=".35" stopColor="#2456A6" stopOpacity=".2"/>
-          <stop offset=".6"  stopColor="#16B3C6" stopOpacity=".32"/>
-          <stop offset=".8"  stopColor="#2456A6" stopOpacity=".14"/>
-          <stop offset="1"   stopColor="#EAF1FF"  stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="pa-violet" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#8B6CE6" stopOpacity="0"/>
-          <stop offset=".42" stopColor="#8B6CE6" stopOpacity=".24"/>
-          <stop offset=".7"  stopColor="#16B3C6" stopOpacity=".2"/>
-          <stop offset="1"   stopColor="#D6E6FF"  stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="pa-edge-c" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#16B3C6" stopOpacity="0"/>
-          <stop offset=".48" stopColor="#16B3C6" stopOpacity=".6"/>
-          <stop offset="1"   stopColor="#EAF1FF"  stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="pa-edge-r" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#2456A6" stopOpacity="0"/>
-          <stop offset=".52" stopColor="#2456A6" stopOpacity=".38"/>
-          <stop offset="1"   stopColor="#8B6CE6"  stopOpacity="0"/>
-        </linearGradient>
-        <filter id="pa-glow"><feGaussianBlur stdDeviation="30"/></filter>
-        <filter id="pa-soft"><feGaussianBlur stdDeviation="18"/></filter>
-      </defs>
-      {/* Band 1 – wide azure glow */}
-      <path d="M-120 820 C160 900 280 570 510 630 S820 848 1050 588 S1255 205 1565 -38"
-        fill="none" stroke="url(#pa-azure)" strokeWidth="185" filter="url(#pa-glow)" opacity=".95"/>
-      {/* Band 2 – mid azure */}
-      <path d="M-55 868 C215 945 330 618 560 678 S875 888 1098 628 S1295 248 1605 8"
-        fill="none" stroke="url(#pa-azure)" strokeWidth="88" filter="url(#pa-soft)" opacity=".72"/>
-      {/* Band 3 – royal blue / cyan */}
-      <path d="M-80 800 C160 874 300 534 558 594 S876 824 1098 564 S1282 162 1568 -55"
-        fill="none" stroke="url(#pa-royal)" strokeWidth="115" filter="url(#pa-soft)" opacity=".82"/>
-      {/* Band 4 – violet accent */}
-      <path d="M195 898 C472 800 618 502 858 522 S1138 762 1358 482 S1478 182 1602 82"
-        fill="none" stroke="url(#pa-violet)" strokeWidth="95" filter="url(#pa-soft)" opacity=".68"/>
-      {/* Crisp cyan edge */}
-      <path d="M-80 812 C160 882 300 542 558 602 S876 832 1098 572 S1282 172 1568 -48"
-        fill="none" stroke="url(#pa-edge-c)" strokeWidth="1.5" opacity=".88"/>
-      {/* Crisp royal edge */}
-      <path d="M-40 842 C198 912 338 572 598 632 S918 852 1140 592 S1322 192 1605 -28"
-        fill="none" stroke="url(#pa-edge-r)" strokeWidth="1" opacity=".72"/>
-      {/* Dashed secondary */}
-      <path d="M2 862 C242 932 382 602 642 662 S962 872 1182 612 S1362 212 1645 -18"
-        fill="none" stroke="url(#pa-edge-c)" strokeWidth="0.8" strokeDasharray="8 5" opacity=".48"/>
-    </svg>
-
-    {/* ── Aurora Blend dark wave geometry ───────────────────────────────
-        EXACT SAME wave composition as light mode:
-        identical SVG paths, curvature, direction, positions, layering, widths, blur, and edge lines.
-        Theme-specific colors: midnight navy, royal/electric blue, cyan, turquoise, and violet/purple.
-    ─────────────────────────────────────────────────────────────────── */}
-    <svg className="welcome-dark-flow" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <linearGradient id="dk-wave-glow" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#001a42" stopOpacity="0"/>
-          <stop offset=".22" stopColor="#003974" stopOpacity=".65"/>
-          <stop offset=".5"  stopColor="#0064d5" stopOpacity=".75"/>
-          <stop offset=".75" stopColor="#003974" stopOpacity=".55"/>
-          <stop offset="1"   stopColor="#001026" stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="dk-wave-royal" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#001a42" stopOpacity="0"/>
-          <stop offset=".3"  stopColor="#087ee2" stopOpacity=".72"/>
-          <stop offset=".58" stopColor="#00caff" stopOpacity=".8"/>
-          <stop offset=".8"  stopColor="#0064d5" stopOpacity=".5"/>
-          <stop offset="1"   stopColor="#001a42" stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="dk-wave-cyan" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#001a42" stopOpacity="0"/>
-          <stop offset=".35" stopColor="#0068da" stopOpacity=".55"/>
-          <stop offset=".6"  stopColor="#00d6e4" stopOpacity=".78"/>
-          <stop offset=".82" stopColor="#16b3c6" stopOpacity=".45"/>
-          <stop offset="1"   stopColor="#001026" stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="dk-wave-violet" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#001a42" stopOpacity="0"/>
-          <stop offset=".38" stopColor="#a043ff" stopOpacity=".7"/>
-          <stop offset=".68" stopColor="#8b6ce6" stopOpacity=".55"/>
-          <stop offset=".88" stopColor="#00d6e4" stopOpacity=".3"/>
-          <stop offset="1"   stopColor="#001026" stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="dk-edge-c" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#00ccff" stopOpacity="0"/>
-          <stop offset=".48" stopColor="#6af0ff" stopOpacity=".95"/>
-          <stop offset="1"   stopColor="#00d6e4" stopOpacity="0"/>
-        </linearGradient>
-        <linearGradient id="dk-edge-r" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0"   stopColor="#0064d5" stopOpacity="0"/>
-          <stop offset=".52" stopColor="#168aff" stopOpacity=".85"/>
-          <stop offset="1"   stopColor="#a043ff" stopOpacity="0"/>
-        </linearGradient>
-        <filter id="dk-glow"><feGaussianBlur stdDeviation="30"/></filter>
-        <filter id="dk-soft"><feGaussianBlur stdDeviation="18"/></filter>
-      </defs>
-      {/* Band 1 – wide navy/blue glow (exact same path & width 185) */}
-      <path d="M-120 820 C160 900 280 570 510 630 S820 848 1050 588 S1255 205 1565 -38"
-        fill="none" stroke="url(#dk-wave-glow)" strokeWidth="185" filter="url(#dk-glow)" opacity=".95"/>
-      {/* Band 2 – mid electric blue (exact same path & width 88) */}
-      <path d="M-55 868 C215 945 330 618 560 678 S875 888 1098 628 S1295 248 1605 8"
-        fill="none" stroke="url(#dk-wave-royal)" strokeWidth="88" filter="url(#dk-soft)" opacity=".78"/>
-      {/* Band 3 – royal blue / cyan / turquoise (exact same path & width 115) */}
-      <path d="M-80 800 C160 874 300 534 558 594 S876 824 1098 564 S1282 162 1568 -55"
-        fill="none" stroke="url(#dk-wave-cyan)" strokeWidth="115" filter="url(#dk-soft)" opacity=".82"/>
-      {/* Band 4 – violet / purple accent (exact same path & width 95) */}
-      <path d="M195 898 C472 800 618 502 858 522 S1138 762 1358 482 S1478 182 1602 82"
-        fill="none" stroke="url(#dk-wave-violet)" strokeWidth="95" filter="url(#dk-soft)" opacity=".72"/>
-      {/* Crisp cyan edge (exact same path & width 1.5) */}
-      <path d="M-80 812 C160 882 300 542 558 602 S876 832 1098 572 S1282 172 1568 -48"
-        fill="none" stroke="url(#dk-edge-c)" strokeWidth="1.5" opacity=".92"/>
-      {/* Crisp royal edge (exact same path & width 1) */}
-      <path d="M-40 842 C198 912 338 572 598 632 S918 852 1140 592 S1322 192 1605 -28"
-        fill="none" stroke="url(#dk-edge-r)" strokeWidth="1" opacity=".78"/>
-      {/* Dashed secondary (exact same path & width 0.8) */}
-      <path d="M2 862 C242 932 382 602 642 662 S962 872 1182 612 S1362 212 1645 -18"
-        fill="none" stroke="url(#dk-edge-c)" strokeWidth="0.8" strokeDasharray="8 5" opacity=".52"/>
-    </svg>
-  </div>;
+export interface WelcomePageProps {
+  onEnter: () => void;
+  theme: string;
+  onThemeChange: (theme: string) => void;
+  motion: string;
+  onGetStarted?: () => void;
+  onOpenWorkspace?: () => void;
 }
 
-export function WelcomePage({ onEnter, theme, onThemeChange, motion }: {
-  onEnter: () => void; theme: string; onThemeChange: (theme: string) => void; motion: string;
-}) {
-  const [active, setActive] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const menuFirstItem = useRef<HTMLAnchorElement>(null);
-  const stepButtons = useRef<(HTMLButtonElement | null)[]>([]);
+interface ProcessStage {
+  number: string;
+  title: string;
+  tagline: string;
+  description: string;
+}
 
-  // Resolve effective theme for the icon: 'dark' if dark or system-dark, else 'light'
-  const [sysDark, setSysDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
-  useEffect(() => {
-    const mq = matchMedia('(prefers-color-scheme: dark)');
-    const handler = (e: MediaQueryListEvent) => setSysDark(e.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, []);
-  const effectiveDark = theme === 'dark' || (theme === 'system' && sysDark);
+const HERO_PROCESS_STAGES: ProcessStage[] = [
+  {
+    number: '01',
+    title: 'Organize with clarity',
+    tagline: 'Context-isolated project boundaries',
+    description: 'Keep your projects, independent teams, and local working directories clearly separated with verified security contexts and no cross-project leakage.'
+  },
+  {
+    number: '02',
+    title: 'Collaborate effortlessly',
+    tagline: 'Local presence without cloud lock-in',
+    description: 'Discover nearby peers on your trusted network. Authorize access via acoustic ChirpPair, dynamic QR verification, or short device PIN codes.'
+  },
+  {
+    number: '03',
+    title: 'Move files your way',
+    tagline: 'High-speed streaming & Secret-Safe review',
+    description: 'Direct peer-to-peer transfers with 1 MiB chunk hashing, local Secret-Safe scanning for credentials, and atomic pause and resume.'
+  },
+  {
+    number: '04',
+    title: 'Test and build with confidence',
+    tagline: 'Real runtime evidence in context',
+    description: 'Spin up static LivePreview environments, inspect contract compatibility, capture offline testing reports, and diagnose LAN connectivity.'
+  },
+  {
+    number: '05',
+    title: 'Keep your progress safe',
+    tagline: 'Resilient and recoverable',
+    description: 'Guard your work with tamper-evident audit receipts, portable recovery packages, and automatic rescue backups that persist across restarts.'
+  }
+];
 
-  function toggleTheme() {
-    // Cycle: if currently dark → light, if currently light → dark.
-    // System is treated as its resolved value.
-    onThemeChange(effectiveDark ? 'light' : 'dark');
+interface WorkflowStep {
+  step: string;
+  title: string;
+  summary: string;
+  details: string[];
+  systemNote: string;
+}
+
+const WORKFLOW_STEPS: WorkflowStep[] = [
+  {
+    step: '01',
+    title: 'Create a workspace',
+    summary: 'Initialize a project with a clean name and type up front.',
+    details: [
+      'Register a local folder or initialize a standalone project boundary.',
+      'Project descriptors, types, and cryptographic IDs are generated entirely locally.',
+      'No cloud registration, account creation, or external network handshake required.'
+    ],
+    systemNote: 'Local SQLite registry · Scoped folder binding · Zero metadata leakage'
+  },
+  {
+    step: '02',
+    title: 'Connect trusted devices',
+    summary: 'Pair nearby developer machines across your local network.',
+    details: [
+      'Discover peer workstations and mobile devices on trusted Wi-Fi or Ethernet.',
+      'Authorize connections via audible ChirpPair, dynamic QR codes, or manual PIN codes.',
+      'The host administrator maintains explicit approval control over every joining device.'
+    ],
+    systemNote: 'Audible FSK acoustic pairing · QR token verification · 8-hour session expiry'
+  },
+  {
+    step: '03',
+    title: 'Collaborate with your team',
+    summary: 'Organize teams and assign explicit context permissions.',
+    details: [
+      'Associate team rosters with the project without conferring implicit file access.',
+      'Set granular admin, member, or guest privileges with atomic context isolation.',
+      'Protect project ownership and administrative authority against accidental lockout.'
+    ],
+    systemNote: 'Least-privilege grants · Atomic context revoking · Protected ownership'
+  },
+  {
+    step: '04',
+    title: 'Transfer, preview & test',
+    summary: 'Deliver multi-gigabyte builds and inspect static workspaces.',
+    details: [
+      'Transfer files directly peer-to-peer with 1 MiB chunk hashing and pre-flight Secret-Safe review.',
+      'Run static LivePreview in a sandboxed local environment without cloud tunnels.',
+      'Verify runtime contract compatibility and capture offline testing evidence.'
+    ],
+    systemNote: '1 MiB chunk streaming · SHA-256 integrity · Scoped LivePreview sandbox'
+  },
+  {
+    step: '05',
+    title: 'Continue & recover work',
+    summary: 'Maintain momentum with resilient journals and recovery packages.',
+    details: [
+      'Resume interrupted chunk transfers from exact byte boundaries upon reconnection.',
+      'Inspect immutable transfer audit ledgers and cryptographically verified receipts.',
+      'Export portable encrypted snapshots resilient to operating system crashes or reboots.'
+    ],
+    systemNote: 'Append-only event ledger · Atomic write-rename · Crash-resilient restore'
   }
+];
+
+interface CapabilityItem {
+  id: string;
+  badge: string;
+  title: string;
+  tagline: string;
+  userBenefit: string;
+  technicalDetails: string[];
+  metricLabel: string;
+  metricValue: string;
+}
+
+const CAPABILITIES: CapabilityItem[] = [
+  {
+    id: 'projects-teams',
+    badge: 'WORKSPACE ARCHITECTURE',
+    title: 'Projects & Teams',
+    tagline: 'Strict context isolation with fluid workspace switching',
+    userBenefit: 'Work across multiple projects and teams on the same machine without permissions bleeding across boundaries or credentials mixing into shared archives.',
+    technicalDetails: [
+      'Independent cryptographic project identifiers with isolated collaboration registries.',
+      'Team roster association does not implicitly grant project file access or transfer permissions.',
+      'Solo enrollment mode supports private single-developer work with smooth roster upgrades.'
+    ],
+    metricLabel: 'Context Scope',
+    metricValue: 'Isolated Per-Project'
+  },
+  {
+    id: 'chirppair',
+    badge: 'PROXIMITY PROTOCOL',
+    title: 'ChirpPair Pairing',
+    tagline: 'Instant device pairing without IP addresses or cloud servers',
+    userBenefit: 'Pair laptops, mobile devices, and desktop workstations in seconds using audible acoustic pairing, with instant QR and manual fallbacks.',
+    technicalDetails: [
+      'Near-ultrasonic acoustic payload using frequency-shift keying (FSK) for proximity verification.',
+      'Mandatory explicit user consent prompt prior to any audio playback.',
+      'Camera-based QR code scanning and direct IPv4/port entry when acoustics are unviable.'
+    ],
+    metricLabel: 'Audio Consent',
+    metricValue: 'Explicit Gate'
+  },
+  {
+    id: 'omnidrop',
+    badge: 'STREAMING PIPELINE',
+    title: 'OmniDrop File Streaming',
+    tagline: 'High-throughput peer-to-peer transfers directly over LAN',
+    userBenefit: 'Move gigabyte-scale build directories, dataset snapshots, and compiled binaries directly across your local network at maximum wire speed.',
+    technicalDetails: [
+      'Direct peer-to-peer TLS 1.3 socket streams between trusted IPv4 endpoints.',
+      'Parallel 1 MiB chunk transmission with independent per-chunk acknowledgment receipts.',
+      'Eliminates intermediate cloud relays, quota throttling, and external bandwidth consumption.'
+    ],
+    metricLabel: 'Chunk Size',
+    metricValue: '1 MiB Optimized'
+  },
+  {
+    id: 'livepreview',
+    badge: 'RUNTIME SANDBOX',
+    title: 'LivePreview Workspaces',
+    tagline: 'Zero-configuration static web inspection in context',
+    userBenefit: 'Preview and inspect built web prototypes, documentation sites, and client deliverables instantly without configuring web servers or public tunnels.',
+    technicalDetails: [
+      'Sandboxed loopback HTTP server bound exclusively to trusted local interface adapters.',
+      'Dynamic ephemeral port allocation with strict origin isolation.',
+      'Zero external cloud tunnels, zero public DNS exposure, and zero background telemetry.'
+    ],
+    metricLabel: 'Network Binding',
+    metricValue: 'Loopback Isolated'
+  },
+  {
+    id: 'testing-lab',
+    badge: 'VERIFICATION ENGINE',
+    title: 'Testing Lab & Verification',
+    tagline: 'Concrete evidence of build and environment compatibility',
+    userBenefit: 'Verify that builds and code artifacts work before declaring completion, capturing verifiable runtime receipts and dependency inventories.',
+    technicalDetails: [
+      'Works-on-My-Machine environment rescue identifying missing binaries and path disparities.',
+      'Multi-runtime contract handshake verifying API schema and protocol compatibility.',
+      'Deterministic test report capture distinguishing verified passes from unknown completions.'
+    ],
+    metricLabel: 'Settlement Integrity',
+    metricValue: 'Cryptographic Audit'
+  },
+  {
+    id: 'continuity',
+    badge: 'CRASH RESILIENCE',
+    title: 'Continuity & Recovery',
+    tagline: 'Tamper-evident journals and portable recovery snapshots',
+    userBenefit: 'Survive network drops, accidental disconnects, and system crashes without lost drafts, corrupted files, or duplicated work.',
+    technicalDetails: [
+      'Append-only local event journaling with atomic write-rename filesystem guarantees.',
+      'Automatic resume of interrupted transfers from the last acknowledged 1 MiB chunk boundary.',
+      'Portable encrypted recovery packages with verifiable authority signatures.'
+    ],
+    metricLabel: 'Journal Architecture',
+    metricValue: 'Append-Only'
+  },
+  {
+    id: 'delivery-queue',
+    badge: 'STAGED DEPLOYMENT',
+    title: 'Delivery Queue',
+    tagline: 'Multi-recipient delivery with isolated staging protection',
+    userBenefit: 'Queue deliverables for multiple teammates with independent per-recipient retries, protected local staging, and delivery state tracking.',
+    technicalDetails: [
+      'OS-protected staging directories prevent disk corruption from affecting committed transfers.',
+      'Independent job queues per recipient isolate single-peer failures from the rest of the batch.',
+      'Explicit delivery status lifecycle: Queued → Staged → Uploading → Verifying → Saved.'
+    ],
+    metricLabel: 'Staging Isolation',
+    metricValue: 'Per-Recipient Jobs'
+  }
+];
+
+export function WelcomePage({
+  onEnter,
+  theme,
+  onThemeChange,
+  motion,
+  onGetStarted,
+  onOpenWorkspace
+}: WelcomePageProps) {
+  const dark = theme === 'dark' || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const handleGetStarted = onGetStarted || onEnter;
+  const handleOpenWorkspace = onOpenWorkspace || onEnter;
+
+  // Hero 5-stage timeline state
+  const [activeHeroStage, setActiveHeroStage] = useState(0);
+  const [heroInteracting, setHeroInteracting] = useState(false);
+  const heroButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Workflow 5-step progression state
+  const [activeWorkflowStep, setActiveWorkflowStep] = useState(0);
+
+  // Active navigation anchor tracking
+  const [activeNav, setActiveNav] = useState('hero');
+
+  // Auto-advance hero stages when user is not actively interacting and motion is standard
   useEffect(() => {
-    if (!('IntersectionObserver' in window)) return;
-    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-      if (entry.isIntersecting) { entry.target.classList.add('is-revealed'); observer.unobserve(entry.target); }
-    }), { threshold: .12 });
-    const sections = root.current?.querySelectorAll('[data-reveal]');
-    sections?.forEach(section => { section.classList.add('will-reveal'); observer.observe(section); });
-    return () => observer.disconnect();
+    if (motion === 'reduce' || heroInteracting) return;
+    const interval = setInterval(() => {
+      setActiveHeroStage(prev => (prev + 1) % HERO_PROCESS_STAGES.length);
+    }, 5500);
+    return () => clearInterval(interval);
+  }, [motion, heroInteracting]);
+
+  // Scrollspy to update active navigation item
+  useEffect(() => {
+    const sectionIds: string[] = ['why', 'how-it-works', 'capabilities', 'transfer', 'security', 'teams'];
+    const handleScroll = () => {
+      const scrollPos = window.scrollY + 140;
+      for (let i = sectionIds.length - 1; i >= 0; i--) {
+        const id = sectionIds[i];
+        if (!id) continue;
+        const el = document.getElementById(id);
+        if (el && el.offsetTop <= scrollPos) {
+          setActiveNav(id);
+          return;
+        }
+      }
+      setActiveNav('hero');
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
   }, []);
-  useEffect(() => {
-    if (menuOpen) menuFirstItem.current?.focus();
-  }, [menuOpen]);
-  function jump(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
-    event.preventDefault(); setMenuOpen(false);
-    const target = document.getElementById(id);
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ behavior: motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
-  }
-  const enter = () => { window.scrollTo({ top: 0, behavior: 'instant' }); onEnter(); };
-  function closeMenu() {
-    setMenuOpen(false);
-    menuButton.current?.focus();
-  }
-  return <div className="welcome-page" ref={root}>
-    <WelcomeBackdrop />
-    <header className="welcome-header">
-      <div className="welcome-nav-inner">
-        <a className="welcome-brand" href="#welcome-main" onClick={event => jump(event, 'welcome-main')}>EchoDrop</a>
-        <button className="welcome-menu-toggle" ref={menuButton} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="welcome-navigation" onClick={() => setMenuOpen(open => !open)}><span aria-hidden="true">{menuOpen ? '×' : '☰'}</span></button>
-        <nav id="welcome-navigation" aria-label="Welcome" aria-modal={menuOpen || undefined} className={menuOpen ? 'is-open' : ''} onKeyDown={event => {
-          if (event.key === 'Escape') { event.preventDefault(); closeMenu(); return; }
-          if (event.key !== 'Tab') return;
-          const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a, button, select'));
-          const next = event.shiftKey ? items[items.length - 1] : items[0];
-          if (next && ((event.shiftKey && document.activeElement === items[0]) || (!event.shiftKey && document.activeElement === items[items.length - 1]))) { event.preventDefault(); next.focus(); }
-        }}>
-          <a ref={menuFirstItem} href="#why-echodrop" onClick={event => { jump(event, 'why-echodrop'); closeMenu(); }}>Why EchoDrop</a>
-          <a href="#capabilities" onClick={event => { jump(event, 'capabilities'); closeMenu(); }}>Features</a>
-          <a href="#for-teams" onClick={event => { jump(event, 'for-teams'); closeMenu(); }}>For Teams</a>
-          <button
-            className="welcome-theme-toggle"
-            aria-label={effectiveDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-pressed={effectiveDark}
-            onClick={toggleTheme}
+
+  const handleHeroKeyDown = (e: React.KeyboardEvent, index: number) => {
+    let nextIndex = index;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      nextIndex = (index + 1) % HERO_PROCESS_STAGES.length;
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      nextIndex = (index - 1 + HERO_PROCESS_STAGES.length) % HERO_PROCESS_STAGES.length;
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      nextIndex = HERO_PROCESS_STAGES.length - 1;
+    }
+    if (nextIndex !== index) {
+      setActiveHeroStage(nextIndex);
+      heroButtonRefs.current[nextIndex]?.focus();
+    }
+  };
+
+  return (
+    <div className="welcome-page">
+      {/* ====================================================================
+          1. Sticky Top Navigation Bar
+          ==================================================================== */}
+      <header className="welcome-header">
+        <div className="welcome-nav-inner">
+          <a className="welcome-brand" href="#welcome-main">
+            <span className="brand-dot" aria-hidden="true" />
+            EchoDrop
+          </a>
+
+          <nav className="welcome-main-nav" aria-label="Welcome Navigation">
+            <a href="#why" className={activeNav === 'why' ? 'is-active' : ''}>Why EchoDrop</a>
+            <a href="#how-it-works" className={activeNav === 'how-it-works' ? 'is-active' : ''}>Workflow</a>
+            <a href="#capabilities" className={activeNav === 'capabilities' ? 'is-active' : ''}>Capabilities</a>
+            <a href="#transfer" className={activeNav === 'transfer' ? 'is-active' : ''}>File Transfer</a>
+            <a href="#security" className={activeNav === 'security' ? 'is-active' : ''}>Security</a>
+            <a href="#teams" className={activeNav === 'teams' ? 'is-active' : ''}>For Teams</a>
+          </nav>
+
+          <div className="welcome-nav-actions">
+            <button
+              className="welcome-theme-toggle"
+              type="button"
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={() => onThemeChange(dark ? 'light' : 'dark')}
+            >
+              {dark ? '☀ Light' : '☽ Dark'}
+            </button>
+            <button
+              className="welcome-btn-workspace"
+              type="button"
+              onClick={handleOpenWorkspace}
+            >
+              Open Workspace
+            </button>
+            <button
+              className="welcome-nav-enter"
+              type="button"
+              onClick={handleGetStarted}
+            >
+              Enter EchoDrop <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="welcome-main" tabIndex={-1}>
+        {/* ====================================================================
+            2. Hero Section with 5-Stage Interactive Process Timeline
+            ==================================================================== */}
+        <section className="welcome-hero welcome-container" aria-labelledby="welcome-hero-title">
+          <div className="welcome-hero-copy">
+            <div className="welcome-hero-badge">
+              <span className="badge-pulse-indicator" aria-hidden="true" />
+              <span>OFFLINE-FIRST DEVELOPER WORKSPACE</span>
+            </div>
+            <h1 id="welcome-hero-title">
+              Build together.<br />
+              <span>Go further.</span>
+            </h1>
+            <p className="welcome-hero-description">
+              A secure, offline-first workspace for nearby teams to build, test, share and deliver projects without friction.
+            </p>
+            <div className="welcome-hero-actions">
+              <button
+                className="welcome-btn-primary"
+                type="button"
+                onClick={handleGetStarted}
+              >
+                Get Started <span aria-hidden="true">→</span>
+              </button>
+              <button
+                className="welcome-btn-secondary"
+                type="button"
+                onClick={handleOpenWorkspace}
+              >
+                Open Workspace
+              </button>
+            </div>
+            <div className="welcome-hero-specs">
+              <span>Trusted Local LAN</span>
+              <span className="spec-separator">·</span>
+              <span>TLS 1.3 Streaming</span>
+              <span className="spec-separator">·</span>
+              <span>Zero Cloud Relay</span>
+            </div>
+          </div>
+
+          {/* 5-Stage Vertical Interactive Timeline */}
+          <div
+            className="welcome-timeline-card"
+            role="region"
+            aria-label="Interactive Product Stages"
+            onMouseEnter={() => setHeroInteracting(true)}
+            onMouseLeave={() => setHeroInteracting(false)}
           >
-            {effectiveDark ? '☀' : '☽'}
-          </button>
-          <button className="welcome-nav-enter" onClick={() => { closeMenu(); enter(); }}>Enter EchoDrop <span aria-hidden="true">→</span></button>
-        </nav>
-      </div>
-    </header>
-    <main id="welcome-main" tabIndex={-1} inert={menuOpen || undefined} aria-hidden={menuOpen || undefined}>
-      <section className="welcome-hero welcome-container" aria-labelledby="welcome-title">
-        <div className="welcome-hero-copy" id="why-echodrop" tabIndex={-1}>
-          <p className="welcome-eyebrow">YOUR PROJECTS, IN SYNC</p>
-          <h1 id="welcome-title">Build together.<br/><span>Go further.</span></h1>
-          <p className="welcome-description">EchoDrop brings your people, files, tools and progress together — so you can focus on building great things, without the chaos.</p>
-          <div className="welcome-actions"><button className="welcome-primary" onClick={enter}>Enter EchoDrop <span aria-hidden="true">→</span></button><a className="welcome-explore" href="#capabilities" onClick={event => jump(event, 'capabilities')}>Explore how it works <span aria-hidden="true">↓</span></a></div>
-          <p className="welcome-note">No setup required. Start at your own pace.</p>
-        </div>
-        <div className="welcome-timeline" aria-label="Explore your workflow">
-          <div className="welcome-timeline-track" aria-hidden="true"><span style={{ transform: `translateY(${active * 100}%)` }}/></div>
-          <ol>{steps.map(([title, description], index) => <li key={title} className={active === index ? 'is-active' : ''}>
-            <button ref={element => { stepButtons.current[index] = element; }} aria-pressed={active === index} aria-describedby={`welcome-step-${index}`} onPointerEnter={event => { if (event.pointerType === 'mouse') setActive(index); }} onFocus={() => setActive(index)} onClick={() => setActive(index)} onKeyDown={event => {
-              const next = event.key === 'ArrowDown' ? (index + 1) % steps.length : event.key === 'ArrowUp' ? (index + steps.length - 1) % steps.length : event.key === 'Home' ? 0 : event.key === 'End' ? steps.length - 1 : null;
-              if (next !== null) { event.preventDefault(); setActive(next); stepButtons.current[next]?.focus(); }
-            }}><span className="welcome-marker" aria-hidden="true"/><span className="welcome-step-number" aria-hidden="true">0{index + 1}</span><span>{title}</span></button>
-            <p id={`welcome-step-${index}`} className="welcome-step-description">{description}</p>
-          </li>)}</ol>
-        </div>
-      </section>
-      <section id="capabilities" className="welcome-capabilities welcome-container" tabIndex={-1} aria-labelledby="capabilities-title" data-reveal>
-        <p className="welcome-eyebrow">WHAT YOU CAN DO</p>
-        <div className="welcome-section-intro"><h2 id="capabilities-title">Everything you need<br/>for your projects —<br/><span>in one place.</span></h2><p>From organizing ideas to delivering final builds, EchoDrop connects the parts of your work so you can stay focused and keep moving forward.</p></div>
-        <div className="welcome-capability-grid">{capabilities.map(([title, description, path], index) => <article className="welcome-capability" key={title} id={index === 1 ? 'for-teams' : undefined} tabIndex={0} aria-labelledby={`welcome-capability-${index}`}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path}/></svg>
-          <h3 id={`welcome-capability-${index}`}>{title}</h3><p>{description}</p>
-        </article>)}</div>
-      </section>
-      <section className="welcome-closing welcome-container" aria-label="Enter EchoDrop" data-reveal><p className="welcome-eyebrow">READY TO GET STARTED?</p><button className="welcome-primary" onClick={enter}>Enter EchoDrop <span aria-hidden="true">→</span></button></section>
-    </main>
-  </div>;
+            <div className="timeline-card-header">
+              <span className="timeline-kicker">WORKFLOW LIFECYCLE</span>
+              <span className="timeline-counter">Stage {activeHeroStage + 1} of 5</span>
+            </div>
+
+            <div className="welcome-timeline-track" aria-hidden="true">
+              <div
+                className="timeline-track-progress"
+                style={{ height: `${(activeHeroStage / (HERO_PROCESS_STAGES.length - 1)) * 100}%` }}
+              />
+            </div>
+
+            <div
+              className="welcome-timeline-list"
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="Workflow Process Stages"
+            >
+              {HERO_PROCESS_STAGES.map((stage, idx) => {
+                const isActive = activeHeroStage === idx;
+                return (
+                  <div
+                    key={stage.number}
+                    className={`timeline-stage-row ${isActive ? 'is-active' : ''}`}
+                  >
+                    <button
+                      ref={el => { heroButtonRefs.current[idx] = el; }}
+                      id={`hero-tab-${idx}`}
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-controls={`hero-panel-${idx}`}
+                      tabIndex={isActive ? 0 : -1}
+                      className="timeline-stage-btn"
+                      onClick={() => { setActiveHeroStage(idx); setHeroInteracting(true); }}
+                      onKeyDown={e => handleHeroKeyDown(e, idx)}
+                      onFocus={() => { setActiveHeroStage(idx); setHeroInteracting(true); }}
+                    >
+                      <span className="stage-indicator-wrap">
+                        <span className="stage-circle-dot" />
+                      </span>
+                      <span className="stage-step-num">{stage.number}</span>
+                      <span className="stage-step-title">{stage.title}</span>
+                      <span className="stage-step-arrow" aria-hidden="true">›</span>
+                    </button>
+
+                    <div
+                      id={`hero-panel-${idx}`}
+                      role="tabpanel"
+                      aria-labelledby={`hero-tab-${idx}`}
+                      className="stage-description-panel"
+                      hidden={!isActive}
+                    >
+                      <p className="stage-tagline-text">{stage.tagline}</p>
+                      <p className="stage-body-text">{stage.description}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* ====================================================================
+            3. Section A — Why EchoDrop
+            ==================================================================== */}
+        <section id="why" className="welcome-section welcome-container" aria-labelledby="why-title">
+          <div className="section-header-block">
+            <span className="section-kicker">WHY ECHODROP</span>
+            <h2 id="why-title">Keep the work moving.</h2>
+            <p className="section-lead">
+              Developing software with teammates in the same physical space shouldn't feel like communicating across continents. EchoDrop eliminates context fragmentation, cloud upload bottlenecks, and permission sprawl.
+            </p>
+          </div>
+
+          <div className="why-editorial-grid">
+            <article className="why-editorial-card">
+              <div className="why-card-num">01</div>
+              <h3>The Context Fragmentation Problem</h3>
+              <p>
+                When building together under tight deadlines, code is stored in Git, heavy binary assets sit in cloud drives, test builds get passed through chat apps, and prototypes require tunneling through public internet servers. Every handoff introduces friction, version mismatches, and lost focus.
+              </p>
+              <div className="why-card-footer">
+                <span className="why-tag">Symptom</span>
+                <span>Context switching breaks team momentum</span>
+              </div>
+            </article>
+
+            <article className="why-editorial-card">
+              <div className="why-card-num">02</div>
+              <h3>The Proximity Paradox</h3>
+              <p>
+                Traditional cloud tools force gigabytes of multi-megabyte builds, disk images, and dataset snapshots to travel thousands of miles to external data centers—only to download back to a developer sitting five feet away. Internet congestion and slow upload speeds throttle your team's velocity.
+              </p>
+              <div className="why-card-footer">
+                <span className="why-tag">Symptom</span>
+                <span>Gigabytes wasted on cloud round-trips</span>
+              </div>
+            </article>
+
+            <article className="why-editorial-card why-solution-card">
+              <div className="why-card-num">03</div>
+              <h3>The EchoDrop Solution</h3>
+              <p>
+                Direct local discovery over trusted Wi-Fi or Ethernet. True peer-to-peer streaming transfers at full wire speed. Strict project-isolated security boundaries. Sandboxed LivePreview inspection without external tunnels. Everything you need is right where you are.
+              </p>
+              <div className="why-card-footer">
+                <span className="why-tag why-tag-solution">Solution</span>
+                <span>Zero cloud relay · Pure local-first momentum</span>
+              </div>
+            </article>
+          </div>
+
+          {/* Architectural Principles Ledger */}
+          <div className="architectural-ledger">
+            <div className="ledger-item">
+              <h4>Local-First Execution</h4>
+              <p>All project metadata, authorization receipts, and file caches stay stored on your physical machine.</p>
+            </div>
+            <div className="ledger-item">
+              <h4>Atomic Context Isolation</h4>
+              <p>Independent projects and collaboration scopes never leak files, credentials, or membership records.</p>
+            </div>
+            <div className="ledger-item">
+              <h4>Verifiable Cryptographic Proof</h4>
+              <p>Every chunk and payload is SHA-256 hashed. Transfers pause and resume without data corruption.</p>
+            </div>
+          </div>
+        </section>
+
+        {/* ====================================================================
+            4. Section B — How It Works (Interactive 5-Step Workflow)
+            ==================================================================== */}
+        <section id="how-it-works" className="welcome-section welcome-container" aria-labelledby="how-title">
+          <div className="section-header-block">
+            <span className="section-kicker">WORKFLOW PROGRESSION</span>
+            <h2 id="how-title">From first connection to final delivery.</h2>
+            <p className="section-lead">
+              A cohesive, transparent sequence of steps from initializing your local project space to delivering verified builds to teammates.
+            </p>
+          </div>
+
+          <div className="workflow-interactive-container">
+            {/* Step Selector Progression Tabs */}
+            <div className="workflow-steps-nav" role="tablist" aria-label="Workflow Steps">
+              {WORKFLOW_STEPS.map((ws, i) => (
+                <button
+                  key={ws.step}
+                  role="tab"
+                  id={`workflow-tab-${i}`}
+                  aria-selected={activeWorkflowStep === i}
+                  aria-controls={`workflow-panel-${i}`}
+                  className={`workflow-step-tab ${activeWorkflowStep === i ? 'is-active' : ''}`}
+                  onClick={() => setActiveWorkflowStep(i)}
+                >
+                  <span className="workflow-tab-num">{ws.step}</span>
+                  <span className="workflow-tab-title">{ws.title}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Active Workflow Panel */}
+            {(() => {
+              const currentStep = WORKFLOW_STEPS[activeWorkflowStep] ?? WORKFLOW_STEPS[0]!;
+              return (
+                <div
+                  id={`workflow-panel-${activeWorkflowStep}`}
+                  role="tabpanel"
+                  aria-labelledby={`workflow-tab-${activeWorkflowStep}`}
+                  className="workflow-detail-panel"
+                >
+                  <div className="workflow-panel-top">
+                    <span className="workflow-badge">STEP {currentStep.step}</span>
+                    <h3>{currentStep.title}</h3>
+                    <p className="workflow-summary-text">{currentStep.summary}</p>
+                  </div>
+
+                  <div className="workflow-bullets-list">
+                    {currentStep.details.map((detail, di) => (
+                      <div key={di} className="workflow-bullet-item">
+                        <span className="bullet-check" aria-hidden="true">✓</span>
+                        <span>{detail}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="workflow-panel-footer">
+                    <span className="workflow-system-note-label">System Architecture:</span>
+                    <code>{currentStep.systemNote}</code>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </section>
+
+        {/* ====================================================================
+            5. Section C — Product Capabilities
+            ==================================================================== */}
+        <section id="capabilities" className="welcome-section welcome-container" aria-labelledby="capabilities-title">
+          <div className="section-header-block">
+            <span className="section-kicker">PRODUCT CAPABILITIES</span>
+            <h2 id="capabilities-title">Engineered for developer velocity.</h2>
+            <p className="section-lead">
+              Seven purpose-built tools that unify workspace management, device pairing, transfer pipelines, and verification into one coherent application.
+            </p>
+          </div>
+
+          <div className="capabilities-editorial-list">
+            {CAPABILITIES.map((cap, ci) => {
+              const isEven = ci % 2 === 0;
+              return (
+                <article key={cap.id} className={`capability-row ${isEven ? 'layout-standard' : 'layout-reverse'}`}>
+                  <div className="capability-text-side">
+                    <span className="capability-badge">{cap.badge}</span>
+                    <h3>{cap.title}</h3>
+                    <p className="capability-tagline">{cap.tagline}</p>
+                    <p className="capability-benefit">{cap.userBenefit}</p>
+                    <ul className="capability-tech-list">
+                      {cap.technicalDetails.map((tech, ti) => (
+                        <li key={ti}>{tech}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="capability-ui-side">
+                    <div className="capability-ui-card">
+                      <div className="ui-card-topbar">
+                        <span className="ui-chip">{cap.badge}</span>
+                        <span className="ui-status-tag">Active</span>
+                      </div>
+                      <div className="ui-card-body">
+                        <div className="ui-metric-group">
+                          <span className="ui-metric-label">{cap.metricLabel}</span>
+                          <span className="ui-metric-val">{cap.metricValue}</span>
+                        </div>
+                        <div className="ui-preview-strip">
+                          <span className="ui-strip-label">Runtime Layer</span>
+                          <code>echo://{cap.id}.local</code>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* ====================================================================
+            6. Section D — File Transfer Confidence
+            ==================================================================== */}
+        <section id="transfer" className="welcome-section welcome-container" aria-labelledby="transfer-title">
+          <div className="section-header-block">
+            <span className="section-kicker">RELIABILITY & INTEGRITY</span>
+            <h2 id="transfer-title">Transfer large files with absolute confidence.</h2>
+            <p className="section-lead">
+              Heavy codebases, machine learning weights, emulator disk images, and production bundles require robust protocol-level guarantees, not fragile cloud webhooks.
+            </p>
+          </div>
+
+          <div className="transfer-features-grid">
+            <div className="transfer-feature-card">
+              <div className="feature-icon-badge" aria-hidden="true">⇋</div>
+              <h3>Resumable 1 MiB Chunk Protocol</h3>
+              <p>
+                Transfers are divided into deterministic 1 MiB chunk boundaries. If a laptop sleeps or Wi-Fi drops, progress is acknowledged and preserved on disk. Selecting the same file resumes from the exact byte offset.
+              </p>
+              <div className="feature-spec-line">
+                <span>Chunk Boundary</span>
+                <code>1048576 Bytes</code>
+              </div>
+            </div>
+
+            <div className="transfer-feature-card">
+              <div className="feature-icon-badge" aria-hidden="true">#</div>
+              <h3>Cryptographic SHA-256 Verification</h3>
+              <p>
+                Every chunk includes a rolling integrity hash, and the completed file is cryptographically validated against an end-to-end SHA-256 checksum before write commitment.
+              </p>
+              <div className="feature-spec-line">
+                <span>Integrity Check</span>
+                <code>SHA-256 Digest</code>
+              </div>
+            </div>
+
+            <div className="transfer-feature-card">
+              <div className="feature-icon-badge" aria-hidden="true">🛡</div>
+              <h3>Secret-Safe Pre-Flight Review</h3>
+              <p>
+                A built-in heuristic scanner inspects selected archives and folders before transmission, detecting inadvertent inclusions of <code>.env</code> files, API tokens, SSH keys, or private certificates.
+              </p>
+              <div className="feature-spec-line">
+                <span>Inspection Gate</span>
+                <code>Pre-flight Local</code>
+              </div>
+            </div>
+
+            <div className="transfer-feature-card">
+              <div className="feature-icon-badge" aria-hidden="true">📊</div>
+              <h3>Explicit Transfer State Machine</h3>
+              <p>
+                EchoDrop never claims 100% completion until verification succeeds. States transition strictly: <code>Preparing</code> → <code>Uploading</code> → <code>Verifying</code> → <code>Saved</code>.
+              </p>
+              <div className="feature-spec-line">
+                <span>State Transition</span>
+                <code>Deterministic FSM</code>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ====================================================================
+            7. Section E — Built for Control
+            ==================================================================== */}
+        <section id="security" className="welcome-section welcome-container" aria-labelledby="security-title">
+          <div className="section-header-block">
+            <span className="section-kicker">SECURITY & PRIVACY</span>
+            <h2 id="security-title">Local-first control, zero ambiguity.</h2>
+            <p className="section-lead">
+              A transparent, defense-in-depth model that respects developer privacy and network boundaries without mysterious background telemetry.
+            </p>
+          </div>
+
+          <div className="security-matrix-grid">
+            <div className="security-matrix-card">
+              <h4>Explicit Device Approvals</h4>
+              <p>
+                Untrusted devices on your network cannot view, request, or receive files without host approval. Each pairing request requires in-person visual or audible verification of request IDs.
+              </p>
+            </div>
+
+            <div className="security-matrix-card">
+              <h4>Context-Scoped Permissions</h4>
+              <p>
+                Granting a teammate access to Project Alpha confers zero access to Project Beta. Context scopes, team rosters, and transfer ledgers remain strictly compartmentalized.
+              </p>
+            </div>
+
+            <div className="security-matrix-card">
+              <h4>Ephemeral Session Lifetimes</h4>
+              <p>
+                Approved pairing sessions automatically expire after 8 hours or upon host restart. No permanent background access tokens linger after collaboration finishes.
+              </p>
+            </div>
+
+            <div className="security-matrix-card">
+              <h4>Private Network Boundaries</h4>
+              <p>
+                EchoDrop operates directly across private IPv4 LAN subnets. Code, tokens, credentials, and files are never routed through or stored on external cloud infrastructure.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ====================================================================
+            8. Section F — Built for Real Teams
+            ==================================================================== */}
+        <section id="teams" className="welcome-section welcome-container" aria-labelledby="teams-title">
+          <div className="section-header-block">
+            <span className="section-kicker">BUILT FOR REAL TEAMS</span>
+            <h2 id="teams-title">Practical workflows where speed and proximity matter.</h2>
+            <p className="section-lead">
+              Engineered specifically for intense in-person collaborative sprints, shared development environments, and proximity handoffs.
+            </p>
+          </div>
+
+          <div className="teams-contexts-grid">
+            <div className="team-context-card">
+              <span className="team-context-num">01</span>
+              <h3>Hackathon Teams</h3>
+              <p>
+                Sprinting against the clock on congested hotel or venue Wi-Fi networks where cloud uploads fail or crawl. Pass trained ML weights, game asset bundles, and Docker images directly between desks in seconds.
+              </p>
+            </div>
+
+            <div className="team-context-card">
+              <span className="team-context-num">02</span>
+              <h3>College & University Groups</h3>
+              <p>
+                Collaborating in campus computer labs, libraries, or dorms across diverse operating systems without wrestling with shared cloud folder permissions, upload caps, or sync conflicts.
+              </p>
+            </div>
+
+            <div className="team-context-card">
+              <span className="team-context-num">03</span>
+              <h3>Independent Developers</h3>
+              <p>
+                Moving heavy test builds, emulator artifacts, and database dumps between primary desktop workstations, testing laptops, and mobile devices on home networks without third-party subscriptions.
+              </p>
+            </div>
+
+            <div className="team-context-card">
+              <span className="team-context-num">04</span>
+              <h3>Studio & Agency Sprints</h3>
+              <p>
+                Conducting rapid peer reviews, design token handoffs, and client preview deliveries with immutable audit receipts proving exactly which version was delivered and verified.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ====================================================================
+            9. Section G — Final Call to Action & Functional Footer
+            ==================================================================== */}
+        <section id="welcome-overview" className="welcome-cta-section welcome-container" aria-labelledby="cta-title">
+          <div className="cta-box-card">
+            <span className="cta-kicker">READY TO BEGIN?</span>
+            <h2 id="cta-title">Ready to work without friction?</h2>
+            <p className="cta-description">
+              Start your first project locally on your machine. Connect nearby teammates and devices whenever you're ready.
+            </p>
+            <div className="cta-actions-group">
+              <button
+                className="welcome-btn-primary"
+                type="button"
+                onClick={handleGetStarted}
+              >
+                Get Started <span aria-hidden="true">→</span>
+              </button>
+              <button
+                className="welcome-btn-secondary"
+                type="button"
+                onClick={handleOpenWorkspace}
+              >
+                Open Workspace
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Functional Footer */}
+        <footer className="welcome-footer">
+          <div className="welcome-container footer-inner">
+            <div className="footer-col-brand">
+              <span className="footer-brand-title">EchoDrop</span>
+              <p className="footer-brand-desc">
+                Offline-first, proximity-powered developer workspace for high-speed collaboration, file streaming, and verified runtime testing.
+              </p>
+              <span className="footer-version-tag">Version 2.0 · Local-First Edition</span>
+            </div>
+
+            <div className="footer-col-nav">
+              <span className="footer-nav-heading">Product</span>
+              <a href="#why">Why EchoDrop</a>
+              <a href="#how-it-works">Workflow</a>
+              <a href="#capabilities">Capabilities</a>
+              <a href="#transfer">File Transfer</a>
+              <a href="#security">Security</a>
+              <a href="#teams">For Teams</a>
+            </div>
+
+            <div className="footer-col-nav">
+              <span className="footer-nav-heading">Workspace</span>
+              <button type="button" onClick={handleOpenWorkspace}>Open Workspace</button>
+              <button type="button" onClick={handleGetStarted}>Create Project</button>
+              <button type="button" onClick={handleOpenWorkspace}>Pair Devices</button>
+            </div>
+
+            <div className="footer-col-nav">
+              <span className="footer-nav-heading">Architecture</span>
+              <span>TLS 1.3 Streaming</span>
+              <span>Near-Ultrasonic Acoustic</span>
+              <span>SHA-256 Verified</span>
+              <span>100% Offline Capable</span>
+            </div>
+          </div>
+
+          <div className="welcome-container footer-bottom-bar">
+            <span>EchoDrop — Built for people who build.</span>
+            <span>Operating System: Windows / macOS / Linux</span>
+          </div>
+        </footer>
+      </main>
+    </div>
+  );
 }

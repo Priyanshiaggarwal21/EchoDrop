@@ -48,3 +48,28 @@ test('context routes cannot be attached to unrelated screens or invalid project 
   assert.throws(() => nav.go('Project', 'files', firstId, false, 'unknown'));
   assert.equal(readNavigation({ echoNavigation: { ...nav.current, contextId: secondId, projectSection: 'collaboration' } }), ENTRY);
 });
+
+
+test('project tools retain exact context through Back, Forward and reload; selection replaces route', () => {
+  const nav = history(); nav.go('Home'); nav.go('Project', 'files', firstId, false, 'collaboration', secondId);
+  nav.go('Project', 'files', firstId, false, 'tools', secondId);
+  assert.equal(readNavigation({echoNavigation:nav.current}).contextId, secondId);
+  nav.back(); assert.equal(nav.current.projectSection, 'collaboration'); nav.forward(); assert.equal(nav.current.projectSection, 'tools');
+  const length=nav.length;nav.go('Project','files',firstId,true,'tools');assert.equal(nav.length,length);assert.equal(nav.current.contextId,undefined);
+  nav.back();assert.equal(nav.current.contextId,secondId);
+});
+
+test('global Connect and Share retain selected project across Settings and reload',()=>{
+ const nav=history();nav.go('Home');nav.go('Project','files',firstId,false,'tools',secondId);nav.go('Connect');assert.equal(nav.current.screen,'Project');assert.equal(nav.current.projectSection,'teams');assert.equal(nav.current.projectId,firstId);nav.go('Settings');const restored=readNavigation({echoNavigation:nav.current});assert.equal(restored.activeProjectId,firstId);const plan=planNavigation(restored,'Receive');assert.equal(plan.route.projectId,firstId);assert.equal(plan.route.projectSection,'tools');assert.equal(plan.route.contextId,secondId);
+});
+
+test('global team-first creation and join navigation do not mutate project scope or persist a false project route',()=>{
+ const nav=history();nav.go('Home');nav.go('Create Team');
+ assert.equal(nav.current.screen,'Create Team');assert.equal(nav.current.projectId,undefined);
+ nav.go('Teams');assert.equal(nav.current.screen,'Teams');
+ nav.go('Join Work');assert.equal(nav.current.screen,'Join Work');
+ nav.go('Project','files',firstId);assert.equal(nav.current.projectId,firstId);
+ nav.go('Teams');assert.equal(nav.current.screen,'Teams');assert.equal(nav.current.projectId,undefined);
+ assert.equal(nav.current.activeProjectId,firstId);
+ nav.back();assert.equal(nav.current.projectId,firstId);
+});

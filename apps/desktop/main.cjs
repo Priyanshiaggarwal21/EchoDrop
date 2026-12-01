@@ -49,8 +49,20 @@ function trusted(event) {
   if (event.sender !== window.webContents || event.senderFrame.url.split('#')[0] !== entry) throw new Error('Untrusted client.');
 }
 installProjects({ ipcMain, trusted, parent: () => window, authorize: () => api('/host/state'), download: api });
-installProjectRegistry({ ipcMain, trusted, safeStorage, parent: () => window, registryFile: () => path.join(app.getPath('userData'), 'projects', 'registry.json'), collaborationFile: () => path.join(app.getPath('userData'), 'projects', 'collaboration.json'), ui: { dialog, shell } });
-installPreview({ ipcMain, trusted, parent: () => window, request: async (route, body) => {
+const projectRegistry = installProjectRegistry({ ipcMain, trusted, safeStorage, parent: () => window, registryFile: () => path.join(app.getPath('userData'), 'projects', 'registry.json'), collaborationFile: () => path.join(app.getPath('userData'), 'projects', 'collaboration.json'), ui: { dialog, shell } });
+ipcMain.handle('workspace:open-live-join',async(event,address)=>{
+ trusted(event);if(typeof address!=='string'||address.length>2048)throw Error('Invalid enrollment address.');
+ const url=new URL(address);if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/join'||url.search||url.hash)throw Error('Invalid HTTPS project join URL.');
+ await shell.openExternal(url.href);
+});
+ipcMain.handle('workspace:git',async(event,id,action,selection)=>{
+ trusted(event);if(!['import','export','branch','status'].includes(action))throw Error('Unsupported Git action.');const project=await projectRegistry.getProject(id);let file=action==='branch'?selection:undefined;
+ if(action==='export'){const r=await dialog.showSaveDialog(window,{title:'Export committed history for OmniDrop',defaultPath:'changes.bundle'});if(r.canceled)return {status:'Export cancelled.'};file=r.filePath;}
+ if(action==='import'){const r=await dialog.showOpenDialog(window,{title:'Verify received Git bundle',properties:['openFile'],filters:[{name:'Git bundle',extensions:['bundle']}]});if(r.canceled)return {status:'Import cancelled.'};file=r.filePaths[0];}
+ const current=await projectRegistry.getProject(id);if(current.localRoot!==project.localRoot)throw Error('Project folder changed.');
+ return projectRegistry.withGitAuthority(id,['import','branch'].includes(action),async()=>(await import('./project-git.mjs')).gitChanges(current.localRoot,action,file));
+});
+installPreview({ ipcMain, trusted, getProject:projectRegistry.getProject, parent: () => window, request: async (route, body) => {
   if (!service) throw new Error('Create your workspace first.');
   const response = await fetch(origin + route, { method: body === undefined ? 'GET' : 'POST', headers: { Cookie: credential, 'Content-Type': 'application/json', 'X-EchoDrop-Request': '1' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error(await response.text() || `Preview request failed (${response.status}).`);
@@ -123,9 +135,17 @@ ipcMain.handle('workspace:open', async (event, area) => {
 });
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
+  app.on('second-instance', () => {
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
   app.whenReady().then(() => {
-    window = new BrowserWindow({ width: 1280, height: 860, minWidth: 380, minHeight: 560, backgroundColor: '#101719', autoHideMenuBar: true,
+    if(process.platform==='win32'&&process.arch==='x64'&&!process.argv.includes('--echodrop-smoke')){
+      if(app.isPackaged)app.setAsDefaultProtocolClient('echodrop');
+      else app.setAsDefaultProtocolClient('echodrop',process.execPath,[app.getAppPath()]);
+    }
+    window = new BrowserWindow({ show:!process.argv.includes('--echodrop-smoke'), width: 1280, height: 860, minWidth: 380, minHeight: 560, backgroundColor: '#F6F3EF', autoHideMenuBar: true,
       webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     // Route native Back/Forward through the SPA; window close remains an OS action.

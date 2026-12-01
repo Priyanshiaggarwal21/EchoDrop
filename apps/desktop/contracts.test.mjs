@@ -103,12 +103,12 @@ test('malformed and unsupported schemas are rejected without fetching references
  const enumDoc=document();enumDoc.paths['/users'].post.parameters[0].schema={type:'integer',enum:['wrong']};assert.throws(()=>validateContractDocument(enumDoc));
 });
 test('real TLS publication, incremental exchange and approval are version-bound and durable',async t=>{
- const f=await ready(t),create=operation();const initial=await f.ask({action:'contract-sync',since:0});await f.local({action:'contract-mutate',operation:create});
+ const f=await ready(t),create=operation();create.fields.document.paths['/users'].post.responses['200'].content['application/json'].example={id:42,name:'Ada'};const initial=await f.ask({action:'contract-sync',since:0});await f.local({action:'contract-mutate',operation:create});
  const delta=await f.ask({action:'contract-sync',since:initial.revision,epoch:initial.epoch});assert.equal(delta.records.length,1);
  await assert.rejects(f.local({action:'contract-mutate',operation:operation('approve',create.recordId,1)}));
  await f.ask({action:'contract-mutate',operation:operation('approve',create.recordId,1)});let state=await f.local({action:'contract-sync',since:0});assert.equal(state.records[0].status,'approved');
  const revise=operation('revise',create.recordId,2);revise.fields.document.info.version='2.0.0';await f.local({action:'contract-mutate',operation:revise});
- state=await f.ask({action:'contract-sync',since:0});assert.equal(state.records[0].status,'published');assert.equal(state.records[0].history.length,2);assert.equal(state.records[0].history[0].fields.document.info.version,'1.0.0');assert.equal(state.records[0].reviews[0].contentVersion,1);
+ state=await f.ask({action:'contract-sync',since:0});assert.equal(state.records[0].status,'published');assert.equal(state.records[0].history.length,2);assert.equal(state.records[0].history[0].fields.document.info.version,'1.0.0');assert.deepEqual(state.records[0].history[0].fields.document.paths['/users'].post.responses['200'].content['application/json'].example,{id:42,name:'Ada'});assert.equal(state.records[0].reviews[0].contentVersion,1);
  assert.equal((await f.local({action:'contract-sync',since:state.revision,epoch:state.epoch})).records.length,0);
 });
 test('simultaneous edits conflict, operation replay is idempotent and same version cannot be overwritten',async t=>{

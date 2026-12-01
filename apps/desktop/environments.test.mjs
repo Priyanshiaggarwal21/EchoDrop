@@ -1,6 +1,7 @@
 import {captureEnvironment} from './environment-capture.mjs';
 import {createEnvironmentStore} from './environment-store.mjs';
 import {environmentFields,environmentClientModel,compareEnvironments} from '../../packages/core/environments.mjs';
+import {createTestCredentials} from './test-credentials.mjs';
 import {createContractStore} from './contract-store.mjs';
 import {contractClientModel,validateContractDocument} from '../../packages/core/contracts.mjs';
 import {compareContracts} from '../../packages/core/contract-compatibility.mjs';
@@ -23,7 +24,7 @@ import { readCertificate, checkKey } from './remote-identity.mjs';
 import { validateRemoteReply } from './remote-reply.mjs';
 
 const credentials = {};
-for (const name of ['host', 'peer', 'attacker']) credentials[name] = { certificate: await fs.readFile(new URL(`./test-fixtures/remote-tls/${name}-cert.pem`, import.meta.url), 'utf8'), key: await fs.readFile(new URL(`./test-fixtures/remote-tls/${name}-key.pem`, import.meta.url), 'utf8') };
+for (const name of ['host', 'peer', 'attacker']) credentials[name] = await createTestCredentials(`EchoDrop ${name} TEST ONLY`, [{ type: 7, ip: '127.0.0.1' }]);
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'echodrop-remote-'));
   const sealed = new Map();

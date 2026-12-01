@@ -160,10 +160,43 @@ test('existing registry and secure-content IPC chain reaches the same authorized
  const event={trusted:true},registry=(action,payload)=>handlers.get('workspace:registry')(event,action,payload);
  const project=await registry('create',{input:{name:'IPC original',description:'Restore status and pin too.',type:'Personal Project',origin:'new'}}),target={mode:'local',projectId:project.id};
  const secure=(action,payload={})=>handlers.get('workspace:secure-content')(event,project.id,'recovery-'+action,{target,...payload});
- const record=await secure('create');await registry('update',{id:project.id,patch:{name:'IPC modified',status:'Paused',pinned:true}});
+ const record=await secure('create');await assert.rejects(registry('update',{id:project.id,patch:{name:'Stale'}}),/Refresh/);await registry('update',{id:project.id,expectedUpdatedAt:project.updatedAt,patch:{name:'IPC modified',status:'Paused',pinned:true}});
  picks=[path.join(f.snap,record.snapshotId+'.edrecovery'),path.join(f.key,record.snapshotId+'.edkey')];const preview=await secure('preview',{snapshotId:record.snapshotId});
  const result=await secure('restore',{snapshotId:record.snapshotId,previewId:preview.previewId,fields:['name','status','pinned'],operation:'restore-selected-metadata'});assert.equal(result.currentMatches,true);
+ assert.equal((await secure('history'))[0].operationId,result.operationId);
+ const found=await handlers.get('workspace:secure-content')(event,project.id,'context-find',{target,text:'Metadata restored'});assert(found.results.some(r=>r.kind==='recovery'&&r.id===result.operationId));
  const current=(await registry('list')).projects[0];assert.equal(current.name,'IPC original');assert.equal(current.status,'Planned');assert.equal(current.pinned,false);
  await assert.rejects(handlers.get('workspace:secure-content')({},project.id,'recovery-list',{target}),/Untrusted/);
  await assert.rejects(registry('restore-metadata',{}),/Unsupported/);
+});
+
+
+test('durable recovery history survives acknowledgement loss, preview expiry and forgotten evidence without cross-project disclosure',async t=>{
+ const f=await fixture(t),{x,p}=await changed(f);
+ f.afterCommit(()=>f.setSealFailure(true));await assert.rejects(f.apply(x,p));
+ f.setSealFailure(false);f.afterCommit(()=>{});f.restart();f.advance(600001);
+ const a=await f.authority(),history=await f.registry.recoveryHistory(f.original.id,a);
+ assert.equal(history.length,1);assert.equal(history[0].currentMatches,true);assert.deepEqual(history[0].fields,['name']);
+ assert(!JSON.stringify(history).includes('Apollo'));await assert.rejects(f.apply(x,p),/expired/);
+ await f.store.forget(f.original.id,x.id);assert.deepEqual(await f.registry.recoveryHistory(f.original.id,await f.authority()),history);
+ await assert.rejects(f.registry.recoveryHistory(f.other.id,a),/authority/);
+ await assert.rejects(f.registry.recoveryHistory(f.original.id,{...a,local:false}),/authority/);
+ await assert.rejects(f.registry.recoveryHistory(f.original.id,{...a,role:'member'}),/authority/);
+ await f.registry.update(f.original.id,{description:'Later intentional change'});
+ assert.equal((await f.registry.recoveryHistory(f.original.id,await f.authority()))[0].currentMatches,false);
+ const {dnaCandidates}=await import('../../packages/core/project-dna.mjs');
+ assert(dnaCandidates({project:await f.source(f.original.id)}).events.some(e=>e.facts.action==='metadata-restored'));
+});
+
+test('receipt history IPC requires current owner and exact project target even when export material is missing',async t=>{
+ const f=await fixture(t),{x,p}=await changed(f);await f.apply(x,p);
+ const {createRecoveryController}=await import('./recovery-ipc.cjs');
+ const controller=createRecoveryController({getStore:async()=>f.collaboration,recoveryHistory:(id,a)=>f.registry.recoveryHistory(id,a)});
+ const target={mode:'local',projectId:f.original.id};
+ await fs.rename(x.snapshot,x.snapshot+'.missing');
+ assert.equal((await f.store.evidence(f.original.id))[0].status,'MISSING');
+ const history=await controller.run(f.original.id,'recovery-history',{target});assert.equal(history.length,1);
+ await assert.rejects(controller.run(f.other.id,'recovery-history',{target}));
+ await assert.rejects(controller.run(f.original.id,'recovery-history',{target:{...target,mode:'remote'}}));
+ f.restart();assert.equal((await controller.run(f.original.id,'recovery-history',{target}))[0].operationId,history[0].operationId);
 });

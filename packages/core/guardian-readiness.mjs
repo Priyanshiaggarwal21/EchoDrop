@@ -8,7 +8,9 @@ export const READINESS_LABELS={
  'successor-acceptance':'Intended successor explicitly accepted',
  'identity-bindings':'Recorded decisions match current trusted identities',
  'device-inventory':'Observed device dependencies; missing devices and global completeness remain unverified',
- 'recovery-capability':'Verified recovery capability is not available'
+ 'recovery-selected-files':'Protected selected bytes match current files; unselected resources and authority remain unverified',
+ 'recovery-metadata':'Verify a current authorized metadata snapshot; this does not prove full project recovery',
+ 'recovery-capability':'Full file, identity and host-authority recovery remain unproven'
 };
 export function validateReadiness(r,p,riskCodes){
  if(!r||Object.keys(r).some(k=>!['version','planId','projectId','contextId','planVersion','checkedAt','validUntil','status','ready','executionAvailable','checks','blockers'].includes(k))||r.version!==1||r.planId!==p.id||r.projectId!==p.projectId||r.contextId!==p.contextId||r.planVersion!==p.version||typeof r.checkedAt!=='string'||!Number.isFinite(Date.parse(r.checkedAt))||(r.validUntil!==null&&(typeof r.validUntil!=='string'||!Number.isFinite(Date.parse(r.validUntil))))||!Array.isArray(r.checks)||r.checks.length>520||r.executionAvailable!==false)throw Error('Invalid scoped readiness assessment.');

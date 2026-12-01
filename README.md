@@ -175,6 +175,8 @@ The build runs TypeScript validation and both Vite production builds. To start t
 npm run desktop
 ```
 
+For Windows x64, `npm run package:windows` builds an archive under `dist/downloads`. Extract it to a new folder and run `Install-EchoDrop.ps1` to install per-user; the installer adds Start menu shortcuts and a Windows uninstall entry. Uninstall through Windows Settings or the Start menu; it removes only packaged application files and preserves user/project data. On Windows, run `node scripts/test-windows-installer.mjs` for isolated install-path and uninstall checks, or `node scripts/test-portable-windows.mjs` to exercise an existing packaged build.
+
 Useful development commands:
 
 ```powershell

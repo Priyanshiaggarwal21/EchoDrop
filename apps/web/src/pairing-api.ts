@@ -18,7 +18,7 @@ declare global {
     EchoDropOnboarding: {
       mediaAvailable(): boolean; drawQR(canvas: HTMLCanvasElement, payload: string): void; scanFile(file: File): Promise<string>;
       camera(video: HTMLVideoElement, payload: Capture, status: Status, signal: AbortSignal): Promise<() => void>;
-      transmit(payload: string, status: Status, signal: AbortSignal, event?: Status): Promise<() => void>;
+      transmit(payload: string, status: Status, signal: AbortSignal, event?: Status, options?: {consent:true;mode:'near-ultrasonic'|'audible';gain:number}): Promise<() => void>;
       listen(payload: Capture, status: Status, signal: AbortSignal, event?: Status): Promise<() => void>;
     };
   }

@@ -1,0 +1,29 @@
+ECHODROP - EASY DOWNLOAD LAUNCH FIX (9 NOVEMBER 2026)
+
+This small ZIP contains the same EchoDrop app source as the previous
+Easy Download version, plus a repaired Windows first-launch script.
+
+WHAT WAS WRONG
+The old launcher ran npm ci with inherited npm settings, then checked
+Electron runtime files silently. On a machine configured to omit dev
+packages or skip install scripts, npm could succeed but Electron/Vite
+and their binary assets would be unavailable. The batch then displayed
+only a generic failure message.
+
+WHAT CHANGED
+- Explicitly include development and optional npm dependencies.
+- Run Electron install scripts and repair incomplete runtime files.
+- Report the exact missing component rather than generic failure.
+- Print safe read-only diagnostics when startup fails.
+
+RUN
+1. Extract this ZIP into a NEW empty folder. Open the inner EchoDrop folder.
+2. Double-click START_ECHODROP.bat.
+3. Keep internet on for first-time dependencies and Electron binary.
+4. If it still fails, send the first [ERROR] and final [CHECK] lines.
+
+The archive does NOT include preinstalled Electron/Node dependencies.
+Windows application launch still requires first-run network access and
+cannot be verified from this Linux build environment. This fixes a
+specific launcher error, not a certification of all EchoDrop features.
+Preserve your old extracted project until the new build actually opens.

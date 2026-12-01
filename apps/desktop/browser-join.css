@@ -1,1 +1,45 @@
-:root{color-scheme:light dark;font:16px/1.6 system-ui}body{margin:0}main{max-width:48rem;margin:auto;padding:clamp(1rem,4vw,3rem)}label{display:block;margin:1rem 0}input:not([type=checkbox]),textarea{display:block;width:100%;box-sizing:border-box;padding:.7rem;font:inherit}button{padding:.65rem 1rem;margin:.3rem;cursor:pointer}button:disabled{cursor:wait;opacity:.6}pre{white-space:pre-wrap;overflow-wrap:anywhere}video{width:100%;max-height:24rem}*:focus-visible{outline:3px solid #648cdb;outline-offset:3px}
+/* Secure HTTPS client uses the same EchoDrop signal roles with system-font fallback. */
+:root{
+ color-scheme:light;
+ --page:#FFFFFF;--panel:#F6F3EF;--raised:#FFFFFF;--text:#24211F;--muted:#605954;
+ --line:#DFD8D1;--control:#8B7D72;--accent:#8B452C;--accent-hover:#6F331F;
+ --on-accent:#FFFFFF;--focus:#8B452C;--danger:#AE2C4A;
+ font:15px/1.6 'Instrument Sans','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+ background:var(--page);color:var(--text)
+}
+@media(prefers-color-scheme:dark){:root{
+ color-scheme:dark;--page:#000000;--panel:#1D1B19;--raised:#252220;--text:#F3EDE6;--muted:#C2B5A8;
+ --line:#3A3531;--control:#A39990;--accent:#F2B29A;--accent-hover:#FFCAAE;
+ --on-accent:#23150F;--focus:#F2B29A;--danger:#FF99A9
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text)}
+main{max-width:54rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+h1{font-size:clamp(28px,4vw,40px);font-weight:600;letter-spacing:-.035em;line-height:1.2}
+h2{font-size:23px;font-weight:600}
+p{max-width:72ch;color:var(--muted)}
+label{display:block;margin:1rem 0;font-weight:500}
+label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px}
+label input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+input:not([type=checkbox]),textarea,select{display:block;width:100%;box-sizing:border-box;margin-top:7px;padding:11px 13px;font:inherit;background:var(--raised);color:var(--text);border:1px solid var(--control);border-radius:7px;min-height:44px}
+input[type=range]{accent-color:var(--accent)}
+textarea{min-height:76px}
+button{font-family:inherit;font-size:14px;font-weight:600;line-height:1.4;min-height:44px;padding:10px 15px;margin:5px 6px 5px 0;cursor:pointer;border-radius:7px;border:1px solid var(--control);background:var(--raised);color:var(--text)}
+button:hover:not(:disabled){background:var(--panel)}
+#claim,#complete,#send,#identity{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+#claim:hover:not(:disabled),#complete:hover:not(:disabled),#send:hover:not(:disabled),#identity:hover:not(:disabled){background:var(--accent-hover)}
+button:disabled{cursor:wait;opacity:.6}
+#sign-out,#decline{border-color:var(--danger)}
+fieldset{margin-block:24px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:clamp(14px,3vw,24px)}
+legend{font-weight:600;padding:0 8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);border-radius:7px;padding:12px;color:var(--text)}
+video{width:100%;max-height:24rem;background:var(--panel)}
+#result,#progress{min-height:1.5em;color:var(--text)}
+#sharing{padding-top:22px;margin-top:28px;border-top:1px solid var(--line)}
+*:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* Typography parity with the desktop app; local assets load through /join-fonts.css. */
+:where(body,main){font-kerning:normal;font-synthesis:none}
+:where(pre,#fingerprint,#progress){font-family:'IBM Plex Mono',Consolas,ui-monospace,monospace;font-size:13px;line-height:1.55}
+:where(button,input,textarea,select){font-family:inherit}

@@ -4,7 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "npm run dev -w @echodrop/web",
+    "setup:fonts": "node scripts/install-fonts.mjs",
+    "test:ux": "node --test apps/desktop/collaboration.test.mjs apps/desktop/team-directory.test.mjs apps/web/src/navigation.test.mjs apps/web/src/project-navigation.test.mjs apps/web/src/command-search.test.mjs apps/web/src/navigation-benchmark.test.mjs scripts/evaluate-navigation.test.mjs apps/web/src/color-system.test.mjs apps/web/src/typography-system.test.mjs scripts/font-installer-core.test.mjs",
+    "test:typography": "node --test scripts/font-installer-core.test.mjs apps/web/src/typography-system.test.mjs",
     "build": "npm run build -w @echodrop/web",
+    "package:windows": "npm run build && python scripts/package-windows.py",
     "desktop": "npm run build && npm start -w @echodrop/desktop"
   },
   "description": "EchoDrop repository foundation",

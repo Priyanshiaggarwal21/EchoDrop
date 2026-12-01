@@ -44,17 +44,23 @@ export function createDeliveryQueue(directory, { protection, authorize, execute,
       return rows;
     },
     // Read the atomic index without joining the upload lock: upload hooks may collect this evidence.
+    withDepartureSnapshot:(projectId,operation)=>serial(async()=>{
+      const snapshot=await authorize(projectId),d=await load();
+      const rows=d.jobs.filter(j=>j.localProjectId===projectId&&j.target.mode==='local'&&j.meta.projectId===projectId).map(j=>({id:j.meta.id,participants:[snapshot.actor.id,j.meta.recipientId],state:j.state,cancelPending:j.cancelPending}));
+      return operation(rows);
+    }),
     continuity:async(projectId,contextId)=>{const snapshot=await authorize(projectId);return (await load()).jobs.filter(j=>j.localProjectId===projectId&&j.target.mode==='local'&&j.meta.projectId===projectId&&j.meta.contextId===contextId).map(j=>({id:j.meta.id,senderId:snapshot.actor.id,recipientId:j.meta.recipientId,state:j.state,cancelPending:j.cancelPending}));},
     list:projectId=>serial(async()=>{await authorize(projectId);return (await load()).jobs.filter(j=>j.localProjectId===projectId).map(view);}),
     retention:(projectId,days)=>serial(async()=>{await authorize(projectId);const data=await load();data.retentionDays??={};if(days!==undefined){if(!Number.isInteger(days)||days<1||days>365)throw Error('Choose retention from 1 to 365 days.');data.retentionDays[projectId]=days;await write(index,data);}return {days:data.retentionDays[projectId]??30};}),
     cleanup:projectId=>serial(async()=>{await authorize(projectId);const data=await load(),days=data.retentionDays?.[projectId]??30;let archived=0;for(const job of data.jobs)if(job.localProjectId===projectId&&job.archivedAt===undefined&&['Applied','Cancelled'].includes(job.state)&&!job.cancelPending&&job.terminalAt!==undefined&&job.terminalAt<=now()-days*86400000){await purge(job);job.archivedAt=now();archived++;}await write(index,data);return {archived,days};}),
     create:(projectId,target,meta)=>serial(async()=>{
-      await authorize(projectId);validateTarget(target,projectId);validateContentMeta(meta);
+      const authority=await authorize(projectId);validateTarget(target,projectId);validateContentMeta(meta);
       meta = Object.fromEntries(['id','projectId','contextId','recipientId','name','size','sha256'].filter(key=>meta[key]!==undefined).map(key=>[key,meta[key]]));
       if(meta.size>policy.maxFileBytes)throw Error(`File exceeds local configured ${policy.maxFileBytes}-byte limit.`);
       if(meta.projectId!==target.projectId||meta.contextId!==target.contextId)throw Error('Queue scope mismatch.');
       const data=await load(),existing=data.jobs.find(j=>j.meta.id===meta.id);
       if(existing){if(existing.localProjectId!==projectId||JSON.stringify(existing.target)!==JSON.stringify(target)||JSON.stringify(existing.meta)!==JSON.stringify(meta))throw Error('Queue ID already bound.');return view(existing);}
+      if(target.mode==='local'&&!authority?.members?.some(m=>m.principalId===meta.recipientId&&m.status==='active'))throw Error('Current local recipient membership required.');
       if(data.jobs.length>=500||data.jobs.filter(j=>!['Applied','Cancelled'].includes(j.state)).reduce((n,j)=>n+j.meta.size*3,0)+meta.size*3>policy.quotaBytes)throw Error('Queue capacity reached. Cancel unused jobs.');
       await requireSpace(fs,root,meta.size*3,policy.reserveBytes);
       const job={createdAt:now(),localProjectId:projectId,target,meta,state:'Queued',paused:true,ready:false,staged:0,retained:0,attempts:0,nextAt:0,cancelPending:false,error:'Preparing protected payload. Incomplete staging must be cancelled and selected again.'};data.jobs.push(job);await write(index,data);return view(job);

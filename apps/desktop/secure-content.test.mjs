@@ -182,3 +182,46 @@ test('receive cache cleanup verifies saved copy and never deletes destination',a
 });
 
 test('archival preserves authenticated Applied receipt and cannot revoke saved bytes',async t=>{const f=await ready(t);await upload(f);const hostStore=createSecureContentStore(path.join(f.root,'host-content'),f.host.store);await hostStore.handle(null,{version:1,projectId:f.host.projectId,action:'content-receipt',id:f.meta.id,sha256:f.meta.sha256,delivery:'Applied'});const archived=await f.send({action:'content-archive',id:f.meta.id});assert.equal(archived.delivery,'Applied');assert.equal(archived.state,'cancelled');await assert.rejects(f.send({action:'content-read',id:f.meta.id,index:0}));assert.equal((await f.send({action:'content-status',id:f.meta.id})).delivery,'Applied');});
+
+test('core journey: offer, accept, bidirectional delivery, reconnect, verify, isolate and revoke', async t => {
+  const f = await fixture(t);
+  const send = command => f.peer.transport.query(f.host.fingerprint, '127.0.0.1', f.port, {version:1,projectId:f.host.projectId,...command});
+  await assert.rejects(send({action:'content-info'}));
+  const invitation = await f.offer();
+  await assert.rejects(send({action:'content-info'}));
+  await f.query('accept', invitation);
+  const info = await send({action:'content-info'});
+  const data = Buffer.alloc(1048576 + 29, 73);
+  const meta = {id:randomUUID(),name:'handoff.txt',size:data.length,sha256:createHash('sha256').update(data).digest('hex'),recipientId:info.recipients[0].id};
+  await send({action:'content-create',...meta});
+  await send({action:'content-chunk',id:meta.id,index:0,data:data.subarray(0,1048576).toString('base64')});
+  await assert.rejects(send({action:'content-read',id:meta.id,index:0}));
+  // Each query opens a new authenticated TLS connection. Restore the disk-backed store as well.
+  const restored = createSecureContentStore(path.join(f.root,'host-content'),f.host.store);
+  assert.equal((await restored.handle(f.peer.fingerprint,{version:1,projectId:f.host.projectId,action:'content-status',id:meta.id})).retainedBytes,1048576);
+  await send({action:'content-create',...meta});
+  assert.equal((await send({action:'content-status',id:meta.id})).retainedBytes,1048576);
+  await send({action:'content-chunk',id:meta.id,index:1,data:data.subarray(1048576).toString('base64')});
+  assert.equal((await send({action:'content-complete',id:meta.id})).state,'completed');
+  const receiver=createContentReceiver(path.join(f.root,'journey-cache')), target={mode:'remote',fingerprint:f.host.fingerprint};
+  await receiver.start(target,{id:meta.id},send);
+  for(let index=0;index<2;index++) await receiver.chunk(target,{id:meta.id,index},send);
+  const saved=await receiver.finish(target,{id:meta.id},send,async()=>f.root);
+  assert.equal(createHash('sha256').update(await fs.readFile(path.join(f.root,saved.folderName,meta.name))).digest('hex'),meta.sha256);
+  await assert.rejects(send({action:'content-status',id:meta.id,projectId:f.host.otherId}));
+  const hostStore=createSecureContentStore(path.join(f.root,'host-content'),f.host.store);
+  const local=command=>hostStore.handle(null,{version:1,projectId:f.host.projectId,...command});
+  const outbound={...meta,id:randomUUID(),recipientId:f.recipientId};
+  await local({action:'content-create',...outbound});
+  for(let index=0;index<2;index++) await local({action:'content-chunk',id:outbound.id,index,data:data.subarray(index*1048576,(index+1)*1048576).toString('base64')});
+  await local({action:'content-complete',id:outbound.id});
+  await receiver.start(target,{id:outbound.id},send);
+  for(let index=0;index<2;index++) await receiver.chunk(target,{id:outbound.id,index},send);
+  const received=await receiver.finish(target,{id:outbound.id},send,async()=>f.root);
+  assert.notEqual(received.folderName,saved.folderName);
+  assert.deepEqual(await fs.readFile(path.join(f.root,received.folderName,meta.name)),data);
+  const pending={...meta,id:randomUUID()};
+  await send({action:'content-create',...pending});
+  await f.host.store.execute(f.host.projectId,{action:'change-project-member',principalId:f.recipientId,remove:true});
+  for(const command of [{action:'content-create',...meta,id:randomUUID()},{action:'content-read',id:meta.id,index:0},{action:'content-chunk',id:pending.id,index:0,data:data.subarray(0,1048576).toString('base64')},{action:'content-complete',id:pending.id}]) await assert.rejects(send(command));
+});

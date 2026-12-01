@@ -98,8 +98,10 @@
     if (!Audio || !root.Worker || !root.WebAssembly) throw new Error('Experimental audio is unsupported. Use QR/manual.');
     return new Audio({ sampleRate: 48000 });
   }
-  async function transmit(payload, onStatus, signal, onEvent = () => {}) {
-    EchoDropBootstrap.parse(payload);
+  async function transmit(payload, onStatus, signal, onEvent = () => {}, options) {
+    if (!options || options.consent !== true || !['near-ultrasonic','audible'].includes(options.mode) || !Number.isFinite(options.gain) || options.gain < 0 || options.gain > 0.5) throw new Error('Explicit playback consent, mode and safe volume are required.');
+    if (signal?.aborted) throw new Error('Audio stopped.');
+    if(!/^EDB1:[a-f0-9]{64}:[-_A-Za-z0-9]{43}$/.test(payload)) EchoDropBootstrap.parse(payload);
     const context = audioContext(), codec = worker();
     let source, stopped = false;
     const stop = () => { if (stopped) return; stopped = true; if (source) { try { source.stop(); } catch {} } codec.close(); context.close().catch(() => {}); };
@@ -107,18 +109,18 @@
     try {
       await context.resume();
       await codec.call('init', { rate: context.sampleRate });
-      const result = await codec.call('encode', { payload });
+      const result = await codec.call('encode', { payload, mode: options.mode });
       if (signal?.aborted) throw new Error('Audio stopped.');
       const samples = new Float32Array(result.waveform);
       const buffer = context.createBuffer(1, samples.length, context.sampleRate);
       buffer.copyToChannel(samples, 0);
       source = context.createBufferSource(); source.buffer = buffer;
-      const gain = context.createGain(); gain.gain.value = 0.5; // ggwave already encodes at 10% amplitude.
+      const gain = context.createGain(); gain.gain.value = options.gain; // ggwave already encodes at 10% amplitude.
       source.connect(gain); gain.connect(context.destination);
       source.onended = () => { if (stopped) return; stop(); onEvent('Sent · reception unconfirmed'); onStatus('Experimental audio sent; reception is not confirmed.'); };
       source.start();
       onEvent('Transmitting');
-      onStatus('Sending experimental audible invitation. Stop is available.');
+      onStatus(options.mode === 'near-ultrasonic' ? 'Sending experimental near-ultrasonic invitation; it may be audible. Reception is unconfirmed. Stop is available.' : 'Sending explicitly approved soft audible invitation. Stop is available.');
       return stop;
     } catch (error) { stop(); throw error; }
   }

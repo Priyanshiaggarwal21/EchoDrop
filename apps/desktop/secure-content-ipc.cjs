@@ -1,5 +1,5 @@
 const path = require('node:path');
-function installSecureContent({ ipcMain, trusted, getStore, service, contentStore, directory, parent, dialog, safeStorage, getIntentionClient, getContractClient, getEnvironmentClient, getPulseClient, getProjects, runtimeStore, dnaStore, guardianStore, inventoryStore, recovery, setGuardianQueue }) {
+function installSecureContent({ ipcMain, trusted, getStore, service, contentStore, directory, parent, dialog, safeStorage, getIntentionClient, getContractClient, getEnvironmentClient, getPulseClient, getProjects, runtimeStore, dnaStore, guardianStore, intentionStore, inventoryStore, recovery, testingController, testingStore, setGuardianQueue }) {
   let receiver, saving = false, queue, running = false, capturingEnvironment = false;
   const protection = () => import('./participant-identity.mjs').then(m => m.osIdentityProtection(safeStorage));
   const executeFor = async (localProjectId, target, command) => {
@@ -18,18 +18,40 @@ function installSecureContent({ ipcMain, trusted, getStore, service, contentStor
   ipcMain.handle('workspace:secure-content', async (event, localProjectId, action, payload = {}) => {
     trusted(event);
     const collaboration = await getStore(); await collaboration.snapshot(localProjectId);
-    if(['inventory-list','inventory-publish'].includes(action)){
-      if(Object.keys(payload).some(k=>k!=='target'))throw Error('Inventory accepts a scope only, never client-supplied evidence.');
+    if(action==='intent-handoff'){
+      const target=payload.target;(await import('./delivery-queue.mjs')).validateTarget(target,localProjectId);if(Object.keys(payload).some(k=>!['target','operation'].includes(k)))throw Error('Invalid handoff fields.');
+      const query={version:1,action,projectId:target.projectId,...(target.contextId?{contextId:target.contextId}:{}),operation:payload.operation};
+      return target.mode==='local'?(await intentionStore()).handle(null,query):(await service()).query(target.fingerprint,target.host,target.port,query);
+    }
+    if(action==='context-find'){
       const target=payload.target;(await import('./delivery-queue.mjs')).validateTarget(target,localProjectId);
-      if(action==='inventory-list'){
-        const query={version:1,action:'inventory-list',projectId:target.projectId,...(target.contextId?{contextId:target.contextId}:{})};
+      if(target.mode!=='local'||Object.keys(payload).some(k=>!['target','text'].includes(k)))throw Error('Context Finder currently supports the selected hosted project only.');
+      const q={version:1,projectId:target.projectId,...(target.contextId?{contextId:target.contextId}:{})};
+      return(await import('./context-finder.mjs')).findProjectContext(collaboration,q.projectId,q.contextId,payload.text,{
+        revocations:async()=>({items:q.contextId?[]:(await collaboration.revocationHistory(null,q.projectId)).map(r=>({id:r.id,title:r.guardian?'Never-provisioned project member departed':'Project access revoked',summary:r.committedAt+' '+r.principalId+' '+(r.guardian?'Verified empty scoped obligations; host authority unchanged.':'Project access only; device obligations and host authority unchanged.')}))}),
+        migration:async()=>({items:q.contextId?[]:(await collaboration.migrationHistory(null,q.projectId)).map(e=>({id:e.id,title:e.action+' '+e.status,summary:e.at+' Preparation evidence only; host authority unchanged.'}))}),
+        recovery:async()=>({items:q.contextId?[]:(await recovery.run(localProjectId,'recovery-history',{target})).map(r=>({id:r.operationId,title:'Metadata restored '+r.fields.join(', '),summary:r.appliedAt+' '+(r.currentMatches?'committed result still matches':'project changed since restore')}))}),
+        fileRecovery:async()=>{const p=await recovery.fileEvidence(null,q);return {items:p?[...p.operations.map(o=>({id:o.id,title:'File restore '+o.status,summary:o.finishedAt??o.createdAt})),...p.snapshots.filter(s=>s.portable).map(s=>({id:s.id,title:'Portable recovery imported',summary:'Content copy from '+s.portable.sourceProjectId})),...(p.metadataOperations??[]).map(o=>({id:o.id,title:'Portable metadata restore '+o.status,summary:o.appliedAt??''}))]:[]};},
+        files:async()=>({items:(await(await contentStore()).handle(null,{...q,action:'content-list'})).map(r=>({id:r.id,title:r.name,summary:r.state}))}),
+        history:async()=>{const p=await(await dnaStore()).handle(null,{...q,action:'dna-read',since:0,limit:50});return {more:p.more,items:p.events.map(e=>({id:e.id,title:e.type+' '+(e.facts.action??e.facts.status??''),summary:JSON.stringify(e.facts)}))};},
+        testing:async()=>{const p=await(await testingStore()).handle(null,{...q,action:'testing-read'});return {items:[...p.records.map(r=>({id:r.id,title:r.fields.title??r.kind,summary:r.kind+' '+r.status})),...p.decisions.map(d=>({id:d.id,title:'Release '+d.action,summary:d.reason})),...p.exchangeRequests.map(r=>({id:r.id,title:'Testing request '+r.status,summary:r.coverage.join(', ')})),...p.artifacts.filter(a=>a.shared&&!a.purged).map(a=>({id:a.id,title:a.name,summary:'Verified evidence '+a.sha256.slice(0,12)}))]};},
+        handoffs:async()=>{const work=await(await intentionStore()).handle(null,{...q,action:'intent-sync',since:0});const workItems=work.records.filter(r=>r.handoffs?.length).map(r=>({id:r.id,title:'Work responsibility handoff',summary:r.handoffs.map(h=>h.status+' '+h.fromId+' '+h.toId).join(' ')}));const p=await(await guardianStore()).handle(null,{...q,action:'guardian-list',since:0});return {more:p.more||work.more,items:[...workItems,...p.records.map(r=>({id:r.id,title:r.proposal,summary:(r.departureReceipt?'Project membership departure completed. ':r.administrativeReceipt?'Administrative step-down completed; host unchanged. ':r.status+' ')+r.actions.join(' ')}))]};}
+      });
+    }
+    if(typeof action==='string'&&action.startsWith('lab-')&&testingController)return testingController.run(localProjectId,action.slice(4),payload);
+    if(['inventory-list','inventory-publish','inventory-settle'].includes(action)){
+      if(Object.keys(payload).some(k=>!['target',...(action==='inventory-settle'?['operation']:[])].includes(k)))throw Error('Inventory accepts scoped references only, never client-supplied evidence.');
+      const target=payload.target;(await import('./delivery-queue.mjs')).validateTarget(target,localProjectId);
+      if(action!=='inventory-publish'){
+        if(action==='inventory-settle')(await import('../../packages/core/dependency-settlement.mjs')).validateSettlementRequest(payload.operation);
+        const query={version:1,action,projectId:target.projectId,...(target.contextId?{contextId:target.contextId}:{}),...(action==='inventory-settle'?{operation:payload.operation}:{})};
         const result=target.mode==='local'?await(await inventoryStore()).handle(null,query):await(await service()).query(target.fingerprint,target.host,target.port,query);
         return(await import('../../packages/core/dependency-inventory.mjs')).validateInventoryView(result,target);
       }
       return(await import('./dependency-inventory.mjs')).publishDependencyInventory({localProjectId,target,collaboration,queue:await getQueue(),receiver:await getReceiver(),query:async(t,q)=>(await service()).query(t.fingerprint,t.host,t.port,q)});
     }
-    if(['recovery-list','recovery-create','recovery-preview','recovery-forget','recovery-restore'].includes(action))return recovery.run(localProjectId,action,payload);
-    if(['guardian-list','guardian-create','guardian-update','guardian-review','guardian-cancel','guardian-request-approval','guardian-approve','guardian-reject','guardian-accept','guardian-decline'].includes(action)){
+    if((typeof action==='string'&&action.startsWith('recovery-files-'))||['recovery-history','recovery-list','recovery-create','recovery-preview','recovery-forget','recovery-restore'].includes(action))return recovery.run(localProjectId,action,payload);
+    if(['guardian-departure-execute','guardian-admin-execute','guardian-list','guardian-create','guardian-update','guardian-review','guardian-cancel','guardian-request-approval','guardian-approve','guardian-reject','guardian-accept','guardian-decline'].includes(action)){
       const target=payload?.target;(await import('./delivery-queue.mjs')).validateTarget(target,localProjectId);
       const query={version:1,action,projectId:target.projectId,...(target.contextId?{contextId:target.contextId}:{}),since:payload.since??0,...(payload.operation?{operation:payload.operation}:{})};
       const reply=target.mode==='local'?await(await guardianStore()).handle(null,query):await(await service()).query(target.fingerprint,target.host,target.port,query);
@@ -41,10 +63,30 @@ function installSecureContent({ ipcMain, trusted, getStore, service, contentStor
       const reply=target.mode==='local'?await(await dnaStore()).handle(null,query):await(await service()).query(target.fingerprint,target.host,target.port,query);
       return action==='dna-detail'?(await import('../../packages/core/dna-relationships.mjs')).validateDnaDetail(reply,target,payload.id):(await import('../../packages/core/project-dna.mjs')).validateDnaReply(reply,target);
     }
-    if(typeof action==='string'&&action.startsWith('runtime-')){
+    if (typeof action === 'string' && action.startsWith('runtime-')){
       const target=payload?.target;
       if(!runtimeStore||target?.mode!=='local'||target.projectId!==localProjectId||Object.keys(target).some(k=>!['mode','projectId','contextId'].includes(k)))throw Error('Runtime execution is available only for this desktop’s hosted project/context.');
       return (await runtimeStore()).run(localProjectId,target.contextId,action.slice(8),payload);
+    }
+    if (action === 'contract-verify' || action === 'environment-compare') {
+      const target=payload?.target;
+      (await import('./delivery-queue.mjs')).validateTarget(target,localProjectId);
+      if (typeof payload.bindingId !== 'string' || typeof payload.leftId !== 'string' || typeof payload.rightId !== 'string') throw Error('Select two synchronized records before verifying compatibility.');
+      const client=action === 'contract-verify' ? await getContractClient() : await getEnvironmentClient();
+      const view=await client.local(localProjectId,'view',{id:payload.bindingId});
+      const left=view.records.find(record=>record.id===payload.leftId),right=view.records.find(record=>record.id===payload.rightId);
+      if(!left||!right)throw Error('The selected records are no longer available in the authorized synchronized scope.');
+      if(action === 'contract-verify' && left.fields.side === right.fields.side) throw Error('Choose one frontend expected contract and one backend implemented contract.');
+      const report=action === 'contract-verify'
+        ? (await import('../../packages/core/contract-compatibility.mjs')).compareContracts(left.fields.document,right.fields.document)
+        : (await import('../../packages/core/environments.mjs')).compareEnvironments(left.fields,right.fields);
+      if(getPulseClient){
+        const pulse=await getPulseClient();
+        const binding=await pulse.local(localProjectId,'attach',{target});
+        await pulse.local(localProjectId,'refresh',{id:binding.id});
+        await pulse.tick(binding.id);
+      }
+      return {version:1,kind:action==='contract-verify'?'contract':'environment',leftId:left.id,rightId:right.id,leftVersion:left.contentVersion,rightVersion:right.contentVersion,report,retainedInProjectHistory:true};
     }
     if (typeof action === 'string' && action.startsWith('pulse-') && getPulseClient) {
       const client = await getPulseClient();

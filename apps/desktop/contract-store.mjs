@@ -12,7 +12,10 @@ export function createContractStore(file,collaboration,{now=Date.now,validateLin
   if(records>1000||operations>5000)throw Error();return data;
  }catch(error){if(error.code==='ENOENT')return{version:1,epoch:randomUUID(),scopes:[]};throw Error('Contract registry is corrupt or unsupported. Original data preserved.');}}
  async function save(data){const parent=path.dirname(file);await fs.mkdir(parent,{recursive:true});if((await fs.lstat(parent)).isSymbolicLink()||Buffer.byteLength(JSON.stringify(data))>32*1024*1024)throw Error('Contract storage unavailable or capacity reached.');await writeAtomic(file,data);}
- return{handle:async(fingerprint,request)=>{
+ return{migrationJournal:async projectId=>{
+  const data=await load(),scopes=data.scopes.filter(s=>s.projectId===projectId);
+  return {epoch:scopes.length?data.epoch:null,scopes};
+ },handle:async(fingerprint,request)=>{
   if(!request||request.version!==1||!['contract-sync','contract-mutate'].includes(request.action)||Object.keys(request).some(k=>!['version','action','projectId','contextId','epoch','since','operation'].includes(k)))throw Error('Unsupported contract operation.');
   const op=request.operation;let fields;
   if(request.action==='contract-mutate'){
@@ -38,7 +41,7 @@ export function createContractStore(file,collaboration,{now=Date.now,validateLin
    if(prior){if(prior.actor!==auth.principalId||prior.hash!==hash)throw Error('Operation ID already bound.');return{accepted:true,id:op.recordId};}
    let record=scope.records.find(r=>r.id===op.recordId);
    if(record&&fields&&record.participantId!==auth.principalId)throw Error('Only the publisher may edit a contract.');
-   if((!record&&op.kind!=='create')||(record&&op.kind==='create')||(record&&record.version!==op.baseVersion)||(!record&&op.baseVersion!==0))return{conflict:true,current:null};
+   if((!record&&op.kind!=='create')||(record&&op.kind==='create')||(record&&record.version!==op.baseVersion)||(!record&&op.baseVersion!==0))return{conflict:true,current:record??null};
    if(data.scopes.reduce((n,s)=>n+s.operations.length,0)>=5000)throw Error('Contract operation capacity reached; archival required.');
    if(!record){if(scope.records.length>=100||data.scopes.reduce((n,s)=>n+s.records.length,0)>=1000)throw Error('Contract capacity reached.');record={schemaVersion:1,id:op.recordId,projectId:scope.projectId,...(scope.contextId?{contextId:scope.contextId}:{}),participantId:auth.principalId,displayName:auth.displayName,createdAt:stamp(),updatedAt:stamp(),version:0,revision:0,contentVersion:0,status:'published',authorActive:true,history:[],reviews:[],fields};scope.records.push(record);}
    if(fields){if(record.history.length>=20)throw Error('Maximum 20 content versions; publish a successor contract.');if(record.contentVersion&&fields.side!==record.fields.side)throw Error('Expected/implemented role cannot change; publish a separate contract.');if(record.history.some(h=>h.fields.document.info.version===fields.document.info.version))throw Error('Use a new OpenAPI info.version for each content revision.');record.contentVersion++;record.fields=fields;record.authorActive=true;record.history.push({contentVersion:record.contentVersion,actorId:auth.principalId,at:stamp(),fields:structuredClone(fields)});}

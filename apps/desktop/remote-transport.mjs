@@ -31,7 +31,7 @@ export function runtimeBlocker(versions = process.versions) {
   if (Number(versions.node.split('.')[0]) < 22) return 'Remote networking requires a maintained Node.js runtime (22 or newer).';
   return null;
 }
-export function createRemoteTransport(store, contentHandler, intentionHandler, contractHandler, environmentHandler, pulseHandler, deviceHandler, dnaHandler, guardianHandler, inventoryHandler) {
+export function createRemoteTransport(store, contentHandler, intentionHandler, contractHandler, environmentHandler, pulseHandler, deviceHandler, dnaHandler, guardianHandler, inventoryHandler, testingHandler, migrationApplicationHandler) {
   let server = null;
   const sockets = new Set();
   let lifecycle = Promise.resolve();
@@ -59,8 +59,8 @@ export function createRemoteTransport(store, contentHandler, intentionHandler, c
           if (socket.destroyed) return;
           frame(socket, LIMIT, (error, request) => {
             if (error) { socket.destroy(); return; }
-            if(request?.action==='content-complete') socket.emit('large-file-verification');
-            const operation = request?.action?.startsWith?.('inventory-') && inventoryHandler ? inventoryHandler(fingerprint,request) : request?.action?.startsWith?.('guardian-') && guardianHandler ? guardianHandler(fingerprint,request) : ['dna-read','dna-detail'].includes(request?.action) && dnaHandler ? dnaHandler(fingerprint,request) : request?.action?.startsWith?.('device-') && deviceHandler ? deviceHandler(fingerprint, request) : request?.action?.startsWith?.('pulse-') && pulseHandler ? pulseHandler(fingerprint, request) : request?.action?.startsWith?.('environment-') && environmentHandler ? environmentHandler(fingerprint, request) : request?.action?.startsWith?.('contract-') && contractHandler ? contractHandler(fingerprint, request) : request?.action?.startsWith?.('intent-') && intentionHandler ? intentionHandler(fingerprint, request) : request?.action?.startsWith?.('content-') && contentHandler ? contentHandler(fingerprint, request) : store.remoteRequest(fingerprint, request);
+            if(['content-complete','migration-fetch-application','migration-fetch-page'].includes(request?.action)) socket.emit('large-file-verification');
+            const operation = ['migration-fetch-application','migration-fetch-page','migration-fetch-chunk'].includes(request?.action)&&migrationApplicationHandler?migrationApplicationHandler(fingerprint,request):request?.action?.startsWith?.('testing-') && testingHandler ? testingHandler(fingerprint,request) : request?.action?.startsWith?.('inventory-') && inventoryHandler ? inventoryHandler(fingerprint,request) : request?.action?.startsWith?.('guardian-') && guardianHandler ? guardianHandler(fingerprint,request) : ['dna-read','dna-detail'].includes(request?.action) && dnaHandler ? dnaHandler(fingerprint,request) : request?.action?.startsWith?.('device-') && deviceHandler ? deviceHandler(fingerprint, request) : request?.action?.startsWith?.('pulse-') && pulseHandler ? pulseHandler(fingerprint, request) : request?.action?.startsWith?.('environment-') && environmentHandler ? environmentHandler(fingerprint, request) : request?.action?.startsWith?.('contract-') && contractHandler ? contractHandler(fingerprint, request) : request?.action?.startsWith?.('intent-') && intentionHandler ? intentionHandler(fingerprint, request) : request?.action?.startsWith?.('content-') && contentHandler ? contentHandler(fingerprint, request) : store.remoteRequest(fingerprint, request);
             void operation.then(result => {
               if (socket.destroyed) return;
               const response = JSON.stringify({ version: 1, ok: true, result }) + '\n';
@@ -83,33 +83,41 @@ export function createRemoteTransport(store, contentHandler, intentionHandler, c
       await new Promise((resolve, reject) => { listener.once('error', reject); listener.listen(0, '0.0.0.0', () => { listener.removeListener('error', reject); resolve(); }); });
       server = listener; return state();
     }),
-    async query(fingerprint, host, port, request) {
-      if (runtimeBlocker()) throw Error(runtimeBlocker());
-      if (!isIP(host) || !Number.isInteger(port) || port < 1 || port > 65535) throw Error('Enter an explicit peer IP address and port.');
-      const peer = await store.remotePeer(fingerprint), identity = await store.remoteCredentials();
+    query:(fingerprint,host,port,request)=>send(fingerprint,host,port,request,()=>store.remotePeer(fingerprint)),
+    async verifyCandidate(projectId,id,host,port,nonce,ticket){
+      const target=()=>store.migrationTarget(projectId,id,'verify-pin');
+      const {offer}=await target();
+      return send(offer.statement.newFingerprint,host,port,{version:1,action:'migration-pin-probe',offer,nonce,ticket},async()=>{
+        const current=await target();return {certificate:current.offer.newCertificate};
+      });
+    },
+  };
+  async function send(fingerprint,host,port,request,recheck){
+      if(runtimeBlocker())throw Error(runtimeBlocker());
+      if(!isIP(host)||!Number.isInteger(port)||port<1||port>65535)throw Error('Enter an explicit peer IP address and port.');
+      const peer=await recheck(),identity=await store.remoteCredentials();
       const wire = JSON.stringify(request) + '\n';
-      if (Buffer.byteLength(wire) > (request?.action?.startsWith?.('content-') ? LIMIT : (request?.action?.startsWith?.('contract-') || request?.action?.startsWith?.('environment-') || request?.action?.startsWith?.('inventory-')) ? 256 * 1024 : 16384)) throw Error('Request limit exceeded.');
+      if (Buffer.byteLength(wire) > (request?.action?.startsWith?.('content-') ? LIMIT : (request?.action?.startsWith?.('contract-') || request?.action?.startsWith?.('environment-') || request?.action?.startsWith?.('inventory-') || request?.action?.startsWith?.('testing-')) ? 256 * 1024 : 16384)) throw Error('Request limit exceeded.');
       return new Promise((resolve, reject) => {
         let settled = false, verifying = false;
         const socket = tls.connect({ host, port, key: identity.key, cert: identity.certificate, ca: [peer.certificate], rejectUnauthorized: true, minVersion: 'TLSv1.3', maxVersion: 'TLSv1.3', ALPNProtocols: [ALPN], checkServerIdentity: (_host, cert) => cert.fingerprint256 === fingerprint ? undefined : Error('Peer fingerprint mismatch.') });
         sockets.add(socket);
-        const deadline = setTimeout(() => finish(Error('Secure connection timed out.')), request?.action==='content-complete'?30*60*1000:8000);
+        const deadline = setTimeout(() => finish(Error('Secure connection timed out.')), ['content-complete','migration-fetch-application','migration-fetch-page'].includes(request?.action)?30*60*1000:8000);
         const finish = (error, result) => { if (settled) return; settled = true; clearTimeout(deadline); socket.destroy(); sockets.delete(socket); error ? reject(error) : resolve(result); };
         socket.once('error', () => finish(Error('Secure connection failed. Check mutual certificate trust, validity and the peer address.')));
         socket.once('close', () => { if (!verifying) finish(Error('Secure connection closed before a verified reply.')); });
         socket.once('secureConnect', () => {
           void (async () => {
             if (pin(socket) !== fingerprint) throw Error('Peer fingerprint mismatch.');
-            await store.remotePeer(fingerprint); // recheck revocation before sending application data
+            await recheck(); // recheck revocation before sending application data
             frame(socket, LIMIT, (error, response) => {
               if (error || response?.version !== 1 || response?.ok !== true) { finish(Error(['Insufficient storage or transfer quota. Free space and retry.','File exceeds the host configured transfer limit.'].includes(response?.error)?response.error:'Operation denied or invitation no longer available.')); return; }
               verifying = true;
-              void store.remotePeer(fingerprint).then(() => finish(null, response.result)).catch(() => finish(Error('Peer trust was revoked.')));
+              void recheck().then(() => finish(null, response.result)).catch(() => finish(Error('Peer trust was revoked.')));
             });
             if (!socket.destroyed) socket.write(wire);
           })().catch(error => finish(error));
         });
       });
-    },
-  };
+  }
 }

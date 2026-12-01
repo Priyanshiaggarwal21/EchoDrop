@@ -1,3 +1,4 @@
+import {streamingScanner,payloadHash} from './migration-chunks.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -5,7 +6,7 @@ import { Readable } from 'node:stream';
 import { createRequire } from 'node:module';
 import { CONTENT_CHUNK, CONTENT_QUOTA, contentId, validateContentMeta, validateContentView } from '../../packages/transfer/secure-content.mjs';
 const { createTransferStore } = createRequire(import.meta.url)('../../packages/transfer/index.cjs');
-const fields = { 'content-archive': ['id'], 'content-receipt': ['id','delivery','sha256'], 'content-info': [], 'content-list': [], 'content-create': ['id','name','size','sha256','recipientId'], 'content-status': ['id'], 'content-chunk': ['id','index','data'], 'content-complete': ['id'], 'content-read': ['id','index'], 'content-cancel': ['id'] };
+const fields = { 'content-archive': ['id'], 'content-receipt': ['id','delivery','sha256'], 'content-info': [], 'content-list': [], 'content-create': ['id','name','size','sha256','recipientId'], 'content-status': ['id'], 'content-chunk': ['id','index','data'], 'content-complete': ['id'], 'content-read': ['id','index'], 'content-cancel': ['id'], 'content-reject': ['id'] };
 const absent = error => { if (error.code !== 'ENOENT') throw error; return null; };
 export async function regularFile(file) {
   const stat = await fs.lstat(file);
@@ -46,6 +47,9 @@ export function createSecureContentStore(directory, collaboration, options = {})
       for (const item of data.records) {
         validateContentMeta(item);
         if ((item.archivedAt!==undefined&&(!Number.isFinite(Date.parse(item.archivedAt))||item.status!=='cancelled')) || item.version !== 1 || (item.delivery !== undefined && !['Delivered','Applied'].includes(item.delivery)) || ids.has(item.id) || !contentId(item.senderId) || !['active','cancelled'].includes(item.status) || typeof item.purged !== 'boolean' || (item.purged && item.status !== 'cancelled') || typeof item.createdAt !== 'string' || !Number.isFinite(Date.parse(item.createdAt))) throw Error();
+        if (item.withdrawal && (item.status !== 'cancelled' || !contentId(item.withdrawal.actorId) ||
+          !['content-cancel','content-reject'].includes(item.withdrawal.action) ||
+          item.withdrawal.action === 'content-reject' && item.withdrawal.actorId !== item.recipientId)) throw Error();
         ids.add(item.id);
       }
       return data;
@@ -79,6 +83,7 @@ export function createSecureContentStore(directory, collaboration, options = {})
     if (!request || request.version !== 1 || !Object.hasOwn(fields, request.action) || Object.keys(request).some(key => !['version','action','projectId','contextId', ...fields[request.action]].includes(key))) throw Error('Unsupported content operation.');
     if ('id' in request && !contentId(request.id)) throw Error('Invalid content ID.');
     return collaboration.withContentAuthority(fingerprint, request.projectId, request.contextId, async auth => {
+      if(auth.contentWriteFence&&!['content-info','content-list','content-status','content-read'].includes(request.action))throw Error('Content writes paused for migration '+auth.contentWriteFence.transactionId+' epoch '+auth.contentWriteFence.epoch+'. Current host must explicitly release this local fence.');
       if (request.action === 'content-info') return { principalId: auth.principalId, role: auth.role, recipients: auth.recipients };
       const data = await load();
       if (request.action === 'content-list') return Promise.all(data.records.filter(item => sameScope(item, request) && visible(item, auth)).map(view));
@@ -105,8 +110,9 @@ export function createSecureContentStore(directory, collaboration, options = {})
         if(record.status!=='cancelled'&&record.delivery!=='Applied')throw Error('Only cancelled or explicitly saved deliveries may be archived.');
         record.archivedAt??=new Date().toISOString();record.status='cancelled';await save(data);await purge(record);record.purged=true;await save(data);return view(record);
       }
-      if (request.action === 'content-cancel') {
-        if (!auth.local && record.senderId !== auth.principalId) throw Error('Only the sender or host can cancel content.');
+      if (request.action === 'content-cancel' || request.action === 'content-reject') {
+        if (request.action === 'content-reject' ? record.recipientId !== auth.principalId : (!auth.local && record.senderId !== auth.principalId)) throw Error('Only the sender or host can cancel content.');
+        record.withdrawal ??= {action:request.action,actorId:auth.principalId};
         record.status = 'cancelled'; await save(data); // Tombstone first: interrupted cleanup never restores access.
         await purge(record); record.purged = true; await save(data); return view(record);
       }
@@ -120,14 +126,8 @@ export function createSecureContentStore(directory, collaboration, options = {})
       if (request.action === 'content-read') {
         const state = await view(record);
         if (state.state !== 'completed' || !Number.isInteger(request.index) || request.index < 0 || request.index >= Math.ceil(record.size / CONTENT_CHUNK)) throw Error('Verified content chunk unavailable.');
-        const file = await fs.open(path.join(objects, `${record.id}.bin`), 'r');
-        try {
-          const stat = await file.stat(); if (!stat.isFile() || stat.nlink !== 1 || stat.size !== record.size) throw Error('Content file changed.');
-          const length = Math.min(CONTENT_CHUNK, record.size - request.index * CONTENT_CHUNK), buffer = Buffer.alloc(length);
-          const { bytesRead } = await file.read(buffer, 0, length, request.index * CONTENT_CHUNK);
-          if (bytesRead !== length) throw Error('Content file is incomplete.');
-          return { id: record.id, index: request.index, data: buffer.toString('base64'), sha256: createHash('sha256').update(buffer).digest('hex') };
-        } finally { await file.close(); }
+        const buffer=await readSlot(record,request.index);
+        return {id:record.id,index:request.index,data:buffer.toString('base64'),sha256:payloadHash(buffer)};
       }
       if (!auth.canWrite || record.senderId !== auth.principalId) throw Error('Only the authorized sender can upload this content.');
       if (!auth.recipients.some(person => person.id === record.recipientId)) throw Error('Recipient no longer has scope access.');
@@ -140,5 +140,87 @@ export function createSecureContentStore(directory, collaboration, options = {})
       return view(record);
     });
   }
-  return { handle };
+  // Internal, read-only verifier. Called only while the caller holds this collaboration
+  // store's authority transaction, which also serializes every content mutation.
+  // Never call engine.status/recovery here: verification must not clean up evidence.
+  async function inspectDependency(observation) {
+    if(observation.fact?.category!=='inbound-deliveries'||observation.fact.state!=='inbound-pending'||!contentId(observation.fact.id))return null;
+    const data=await load(),record=data.records.find(r=>r.id===observation.fact.id);
+    if(!record||!sameScope(record,observation)||record.recipientId!==observation.sourcePrincipalId)return null;
+    return inspectPayload(record);
+  }
+  async function inspectPayload(record) {
+    const binding=createHash('sha256').update(JSON.stringify([record.id,record.projectId,record.contextId??null,record.senderId,record.recipientId,record.sha256,record.size,record.createdAt])).digest('hex');
+    await guard(record.id);
+    const managed=[path.join(objects,record.id+'.bin'),path.join(objects,record.id+'.bin.json'),path.join(objects,'.transfers',record.id)];
+    const exists=await Promise.all(managed.map(file=>fs.lstat(file).then(()=>true).catch(error=>{if(error.code==='ENOENT')return false;throw error;})));
+    return {binding,absent:record.status==='cancelled'&&record.purged===true&&exists.every(value=>!value)};
+  }
+  async function readSlot(record,index){
+    const length=Math.min(CONTENT_CHUNK,record.size-index*CONTENT_CHUNK);
+    if(!Number.isSafeInteger(index)||index<0||length<=0)throw Error('Chunk outside transfer.');
+    const file=path.join(objects,record.id+'.bin');await regularFile(file);
+    const handle=await fs.open(file,'r');
+    try{
+      const stat=await handle.stat();if(!stat.isFile()||stat.nlink!==1||stat.size!==record.size)throw Error('Transfer changed.');
+      const bytes=Buffer.alloc(length);if((await handle.read(bytes,0,length,index*CONTENT_CHUNK)).bytesRead!==length)throw Error('Short content chunk.');
+      return bytes;
+    }finally{await handle.close();}
+  }
+  return {migrationChunk:async(projectId,successorId,id,index,expected,recordDigest)=>{
+    const record=(await load()).records.find(r=>r.id===id&&r.projectId===projectId);
+    if(!record||record.status!=='active'||![record.recipientId,record.senderId].includes(successorId)||payloadHash(Buffer.from(JSON.stringify(record)))!==recordDigest)throw Error('Chunk access or record binding changed.');
+    await guard(id);const bytes=await readSlot(record,index);
+    if(payloadHash(bytes)!==expected)throw Error('Chunk changed after manifest capture.');
+    return bytes.toString('base64');
+  },migrationContent:async(projectId,successorId,forceStream=false)=>{
+    const rows=(await load()).records.filter(r=>r.projectId===projectId),result=[];
+    const stream=forceStream||rows.reduce((n,r)=>n+(r.status==='active'?r.size:0),0)>CONTENT_CHUNK;
+    for(const record of rows){
+      if(![record.senderId,record.recipientId].includes(successorId))throw Error('Private transfer outside successor access.');
+      await guard(record.id);
+      if(record.status==='cancelled'){
+        if(!(await inspectPayload(record)).absent)throw Error('Withdrawal incomplete.');
+        result.push({record,data:null});continue;
+      }
+
+      const dir=path.join(objects,'.transfers',record.id);
+      const journal=path.join(dir,'state.json'),meta=path.join(objects,record.id+'.bin.json');
+      if((await regularFile(journal)).size>Math.min(8*1024*1024,65536+128*Math.ceil(record.size/CONTENT_CHUNK))||(await regularFile(meta)).size>4096)throw Error('Transfer metadata exceeds bounds.');
+      const state=JSON.parse(await fs.readFile(journal,'utf8')),published=JSON.parse(await fs.readFile(meta,'utf8'));
+      if(state.state!=='completed'||state.id!==record.id||state.size!==record.size||state.expectedHash!==record.sha256||
+        state.originalName!==record.name||published.sha256!==record.sha256||published.originalName!==record.name||
+        (await fs.readdir(dir)).some(name=>name!=='state.json'))throw Error('In-flight or inconsistent transfer.');
+      const file=path.join(objects,record.id+'.bin');
+      if((await regularFile(file)).size!==record.size)throw Error('Payload length changed.');
+      if(stream&&record.size){
+        const chunks=[],whole=createHash('sha256'),scan=streamingScanner(record.name);
+        const count=Math.ceil(record.size/CONTENT_CHUNK);
+        if(state.chunks?.length!==count)throw Error('Incomplete OmniDrop manifest.');
+        for(let index=0;index<count;index++){
+          const bytes=await readSlot(record,index),sha=payloadHash(bytes);
+          if(state.chunks[index].sha256!==sha||state.chunks[index].size!==bytes.length)throw Error('OmniDrop chunk integrity failure.');
+          await scan(bytes,index===count-1);chunks.push(sha);whole.update(bytes);
+        }
+        if(whole.digest('hex')!==record.sha256)throw Error('Payload digest changed.');
+        result.push({record,chunks});continue;
+      }
+      const payload=await fs.readFile(file);
+      if(createHash('sha256').update(payload).digest('hex')!==record.sha256)throw Error('Payload digest changed.');
+      result.push({record,data:payload.toString('base64')});
+    }
+    return result;
+  },departureSnapshot:async(auth,projectId)=>{
+    if(!auth.local||auth.role!=='owner')throw Error('Locked owner authority required.');
+    const d=await load(), rows=[];
+    for(const record of d.records.filter(r=>r.projectId===projectId)){
+      const row={id:record.id,participants:[record.senderId,record.recipientId],state:record.status};
+      if(record.withdrawal && !record.delivery && record.purged){
+        const proof=await inspectPayload(record);
+        if(proof.absent) Object.assign(row,{resolution:'host-withdrawal',binding:proof.binding,withdrawal:record.withdrawal});
+      }
+      rows.push(row);
+    }
+    return rows;
+  }, handle, inspectDependency };
 }

@@ -2,8 +2,9 @@
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 export function resolveLocalReferences(input){
  let nodes=0;
- function walk(value,stack=[],depth=0){
+ function walk(value,stack=[],depth=0,exampleEntry=false,examplesMap=false,componentsRoot=false,literal=false){
   if(++nodes>4000||depth>24)throw Error('Reference traversal complexity limit exceeded (4,000 nodes / depth 24).');
+  if(literal){if(Array.isArray(value))return value.map(v=>walk(v,stack,depth+1,false,false,false,true));if(object(value))return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,walk(v,stack,depth+1,false,false,false,true)]));return value;}
   if(!value||typeof value!=='object')return value;
   if(object(value)&&Object.hasOwn(value,'$ref')){
    if(Object.keys(value).length!==1)throw Error('Reference siblings are unsupported in OpenAPI 3.0.3; move constraints into allOf.');
@@ -12,10 +13,12 @@ export function resolveLocalReferences(input){
    if(stack.includes(pointer))throw Error(`Cyclic reference: ${[...stack,pointer].join(' Ã¢â€ â€™ ')}`);
    let target=input;for(const token of pointer.slice(1).split('/')){if(/~(?:[^01]|$)/.test(token))throw Error('Malformed JSON Pointer escape.');const key=token.replaceAll('~1','/').replaceAll('~0','~');if(!target||typeof target!=='object'||!Object.hasOwn(target,key))throw Error(`Unresolved reference: ${ref}`);target=target[key];}
    if(!object(target))throw Error(`Reference must resolve to an object: ${ref}`);
-   return walk(target,[...stack,pointer],depth+1);
+   return walk(target,[...stack,pointer],depth+1,exampleEntry,examplesMap,componentsRoot);
   }
   if(Array.isArray(value))return value.map(v=>walk(v,stack,depth+1));
-  return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,walk(v,stack,depth+1)]));
+  const schemaNode=Object.hasOwn(value,'type')||['allOf','oneOf','anyOf'].some(k=>Object.hasOwn(value,k));
+  const mediaNode=Object.hasOwn(value,'schema')&&object(value.schema);
+  return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,walk(v,stack,depth+1,examplesMap,k==='examples'&&(componentsRoot||mediaNode),k==='components',(k==='example'&&(schemaNode||mediaNode))||(exampleEntry&&k==='value'))]));
  }
  const result=walk(input);if(new TextEncoder().encode(JSON.stringify(result)).length>32768)throw Error('Expanded contract exceeds 32 KiB; reduce reference fan-out.');return result;
 }

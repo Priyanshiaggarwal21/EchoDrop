@@ -14,23 +14,30 @@ export interface Access { projectRole: Role | null; contextRole: Role | null; ca
 export interface MemberView extends Membership { displayName: string; kind: Principal['kind'] }
 export interface TeamView extends Team { role: Role; members: MemberView[] }
 export interface ContextView extends Context { access: Access; members: MemberView[] }
-export interface InvitationDraft { version: 1; id: string; projectId: string; contextId?: string; recipientId: string; recipientName: string; issuerId: string; role: Role; status: 'prepared' | 'offered' | 'accepted' | 'declined' | 'expired' | 'revoked'; targetFingerprint?: string; projectLabel?: string; contextLabel?: string; createdAt: string; updatedAt: string; expiresAt: string | null }
-export interface CollaborationSnapshot { localParticipant: { id: string; principalId: string; createdAt: string } | null; invitationDrafts: InvitationDraft[]; actor: Principal; projectId: string; role: Role; members: MemberView[]; teams: TeamView[]; availableTeams: Team[]; contexts: ContextView[]; directory: Principal[]; restrictedTeams: number }
+export interface InvitationDraft { version: 1; id: string; projectId: string; contextId?: string; teamId?: string; handover?: boolean; accessExpiresAt?: string; purpose?: string; recipientId: string; recipientName: string; issuerId: string; role: Role; status: 'prepared' | 'offered' | 'accepted' | 'declined' | 'expired' | 'revoked'; targetFingerprint?: string; projectLabel?: string; contextLabel?: string; createdAt: string; updatedAt: string; expiresAt: string | null }
+export interface MemberRevocationReceipt { id:string; projectId:string; principalId:string; actorId:string; requestDigest:string; committedAt:string; scope:'project-access-only'|'project-membership'; departureComplete:boolean; guardian?:{policy:'never-provisioned-project-member/v1';planId:string;planVersion:number;authorizationId:string;authorizationDigest:string;sourceDigest:string;guard:string}; hostAuthorityTransferred:false; invitationIds:string[]; contextIds:string[]; browserGrantIds:string[] }
+export interface CollaborationSnapshot { revocationReceipts:MemberRevocationReceipt[]; authorityRevision:string; revocationReceipt?:MemberRevocationReceipt; revocationEffective?:boolean; localParticipant: { id: string; principalId: string; createdAt: string } | null; invitationDrafts: InvitationDraft[]; actor: Principal; projectId: string; role: Role; members: MemberView[]; teams: TeamView[]; availableTeams: Team[]; contexts: ContextView[]; directory: Principal[]; restrictedTeams: number }
 export type CollaborationCommand =
-  | { action: 'prepare-invitation-draft'; recipientId: string; role: Role; contextId?: string; expiresAt: string | null }
+  | { action: 'prepare-invitation-draft'; recipientId: string; role: Role; contextId?: string; teamId?: string; handover?: boolean; accessExpiresAt?: string; purpose?: string; expiresAt: string | null }
   | { action: 'revoke-invitation-draft'; invitationId: string }
   | { action: 'create-team'; displayName: string }
-  | { action: 'associate-team' | 'unlink-team'; teamId: string }
+  | { action: 'associate-team' | 'unlink-team' | 'leave-team'; teamId: string }
   | { action: 'rename-team'; teamId: string; displayName: string }
   | { action: 'add-project-member'; principalId?: string; displayName?: string; role: Role }
-  | { action: 'change-project-member'; principalId: string; role?: Role; remove?: boolean }
+  | { action: 'change-project-member'; principalId: string; role?: Role; remove?: boolean; operationId?:string; authorityRevision?:string }
   | { action: 'add-team-member'; teamId: string; principalId?: string; displayName?: string; role: Role }
   | { action: 'change-team-member'; teamId: string; principalId: string; role?: Role; remove?: boolean }
   | { action: 'create-context'; name: string; purpose: string }
   | { action: 'edit-context'; contextId: string; name: string; purpose: string }
   | { action: 'add-context-member'; contextId: string; principalId: string; role: Role }
   | { action: 'change-context-member'; contextId: string; principalId: string; role?: Role; remove?: boolean };
-export interface CollaborationBridge { snapshot(projectId: string): Promise<CollaborationSnapshot>; execute(projectId: string, command: CollaborationCommand): Promise<CollaborationSnapshot> }
+export interface NativeTeamDirectory { teams: { id: string; displayName: string; role: Role; projects: { id: string; name: string; archived: boolean }[] }[] }
+export interface CollaborationBridge {
+  snapshot(projectId: string): Promise<CollaborationSnapshot>;
+  execute(projectId: string, command: CollaborationCommand): Promise<CollaborationSnapshot>;
+  teams(): Promise<NativeTeamDirectory>;
+  createStandaloneTeam(command: { displayName: string; requestId: string }): Promise<NativeTeamDirectory>;
+}
 export const ROLES: readonly Role[];
 export function isManager(role: unknown): boolean;
 export function cleanName(value: unknown, label?: string, max?: number, required?: boolean): string;

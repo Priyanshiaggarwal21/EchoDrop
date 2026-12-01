@@ -1,0 +1,34 @@
+import React,{useEffect,useState} from 'react';
+import type {SecureContentBridge} from './ProjectTransfers';
+export function TestingSchedules({projectId,target,api,records,canWrite}:{projectId:string;target:any;api:SecureContentBridge;records:any[];canWrite:boolean}){
+ const [rows,setRows]=useState<any[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[editing,setEditing]=useState<any>(null);
+ const [start,setStart]=useState(''),[minutes,setMinutes]=useState(60),[zone,setZone]=useState(Intl.DateTimeFormat().resolvedOptions().timeZone),[framework,setFramework]=useState('playwright'),[build,setBuild]=useState(''),[suite,setSuite]=useState(''),[timeout,setTimeoutValue]=useState(120),[keep,setKeep]=useState(false);
+ const call=(action:string,value:any={})=>api.run(projectId,'lab-'+action,{target,value});
+ async function task(fn:()=>Promise<void>){setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof Error?e.message:'Schedule unavailable.');}finally{setBusy(false);}}
+ useEffect(()=>{let live=true,inFlight=false;async function refresh(){if(inFlight)return;inFlight=true;try{const value=await call('schedule-list');if(live)setRows(value);}catch(e){if(live){setRows([]);setError(e instanceof Error?e.message:'Schedule unavailable.');}}finally{inFlight=false;}}void refresh();const timer=setInterval(()=>{if(!busy)void refresh();},5000);return()=>{live=false;clearInterval(timer);};},[projectId,JSON.stringify(target),busy]);
+ function edit(s:any){setEditing(s);setStart(new Date(Math.max(Date.now()+60000,s.nextAt??s.at)).toISOString());setMinutes(s.intervalMinutes);setZone(s.timeZone);setFramework(s.value.framework);setBuild(s.value.buildId);setSuite(s.value.suiteId??'');setTimeoutValue(s.value.timeoutMs/1000);setKeep(s.value.keepOutput);}
+ const format=(at:number|null,z:string)=>at===null?'None':new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'long',timeZone:z}).format(at)+' ['+z+']';
+ return <section aria-label="Local recurring schedules"><h5>Local recurring schedules</h5><p>EchoDrop must remain open on this host. Every occurrence prompts for native approval; this is not unattended execution. More than one minute overdue means skipped, with no catch-up launches. An approval is valid for five minutes from its scheduled time. After restart, explicitly Resume.</p><p>Recurrence uses elapsed minutes, not a daily wall-clock time. Daylight-saving changes can shift the displayed local hour. Start time must include UTC Z or an explicit offset.</p>{error&&<p role="alert">{error}</p>}
+ <form onSubmit={e=>{e.preventDefault();void task(async()=>{
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(start))throw Error('Use an ISO date/time with Z or an explicit offset.');
+  const value={...(editing?{id:editing.id,version:editing.version}:{}),at:Date.parse(start),intervalMinutes:minutes,timeZone:zone,framework,buildId:build,...(suite?{suiteId:suite}:{}),timeoutMs:timeout*1000,keepOutput:keep};setRows(await call(editing?'schedule-edit':'schedule-add',value));setEditing(null);
+ });}}><fieldset disabled={busy||!canWrite}><legend>{editing?'Edit and reauthorize schedule':'Create schedule'}</legend>
+ <label>Framework<select value={framework} onChange={e=>setFramework(e.target.value)}>{['playwright','vitest','jest','pytest'].map(x=><option key={x}>{x}</option>)}</select></label>
+ <label>Build<select required value={build} onChange={e=>setBuild(e.target.value)}><option value="">Select build</option>{records.filter(r=>r.kind==='build'&&r.status==='active').map(r=><option key={r.id} value={r.id}>{r.fields.title} v{r.version}</option>)}</select></label>
+ <label>Optional suite<select value={suite} onChange={e=>setSuite(e.target.value)}><option value="">No suite mapping</option>{records.filter(r=>r.kind==='suite'&&r.status==='active').map(r=><option key={r.id} value={r.id}>{r.fields.title} v{r.version}</option>)}</select></label>
+ <label>First occurrence with offset<input required value={start} onChange={e=>setStart(e.target.value)} placeholder="2026-10-29T10:00:00+05:30"/></label><button type="button" onClick={()=>setStart(new Date(Date.now()+600000).toISOString())}>Start in ten minutes</button>
+ <label>Elapsed minutes (0 = once, otherwise 5–10080)<input type="number" min={0} max={10080} required value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
+ <label>IANA display time zone<input required value={zone} onChange={e=>setZone(e.target.value)} placeholder="Asia/Kolkata"/></label>
+ <label>Runner timeout seconds<input type="number" min={1} max={300} required value={timeout} onChange={e=>setTimeoutValue(Number(e.target.value))}/></label>
+ <label><input type="checkbox" checked={keep} onChange={e=>setKeep(e.target.checked)}/>Retain private redacted diagnostics for seven days, subject to each execution approval</label>
+ <button>{editing?'Save revised schedule':'Review and create schedule'}</button>{editing&&<button type="button" onClick={()=>setEditing(null)}>Stop editing</button>}</fieldset></form>
+ <button disabled={busy} onClick={()=>void task(async()=>setRows(await call('schedule-list')))}>Refresh schedules</button>
+ {rows.map(s=><article key={s.id}><h6>{records.find(r=>r.id===s.value.buildId)?.fields.title??s.value.buildId} · {s.value.framework} · {s.status}</h6><p>{s.intervalMinutes?'Every '+s.intervalMinutes+' elapsed minutes':'One time'} · revision {s.version}<br/>Next: {format(s.nextAt,s.timeZone)}{s.status!=='enabled'?' (not armed)':''}</p>{s.reason&&<p>{s.reason}</p>}<p>Last occurrence: {s.history.length?format(s.history.at(-1).at,s.timeZone)+' · '+s.history.at(-1).state:'None'}</p>{s.lastMissedAt&&<p>Missed occurrences recorded; inspect history below. No catch-up execution.</p>}
+ <button disabled={busy||!canWrite||s.status==='cancelled'} onClick={()=>edit(s)}>Edit and reauthorize</button>
+ <button disabled={busy||!canWrite||s.status!=='enabled'} onClick={()=>void task(async()=>setRows(await call('schedule-pause',{id:s.id,version:s.version})))}>Pause</button>
+ <button disabled={busy||!canWrite||!['paused','blocked','needs-reauthorization'].includes(s.status)} onClick={()=>void task(async()=>setRows(await call('schedule-resume',{id:s.id,version:s.version})))}>Resume with review</button>
+ <button disabled={busy||!canWrite||s.status==='cancelled'} onClick={()=>void task(async()=>setRows(await call('schedule-cancel',{id:s.id,version:s.version})))}>Cancel schedule</button>
+ <p>Pause/cancel prevents future occurrences and pending approvals. An already dispatched run is managed separately using Cancel local execution.</p>
+ <details><summary>Durable occurrence history</summary>{s.history.map((h:any)=><p key={h.id}>{format(h.at,s.timeZone)} · {h.state}{h.count?' · '+h.count+' occurrence(s)':''}{h.runId?' · run '+h.runId:''}{h.reason?' · '+h.reason:''}{h.finishedAt?' · finished '+h.finishedAt:''}</p>)}</details></article>)}
+ </section>;
+}

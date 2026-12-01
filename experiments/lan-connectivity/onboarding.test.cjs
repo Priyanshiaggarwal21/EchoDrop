@@ -185,7 +185,9 @@ test('real bundled ggwave worker encodes and decodes a full invitation (digital 
   }
   await call('init', { rate: 48000 });
   const payload = bootstrap.create(lanOrigin, token());
-  const encoded = await call('encode', { payload });
+  for (const mode of ['near-ultrasonic','audible']) {
+  await call('init', {rate:48000});
+  const encoded = await call('encode', { payload, mode });
   assert(encoded.waveform.byteLength > 0);
   const floats = new Float32Array(encoded.waveform);
   assert(floats.every((value) => Number.isFinite(value) && Math.abs(value) <= 0.11), 'Low-amplitude finite output');
@@ -197,4 +199,8 @@ test('real bundled ggwave worker encodes and decodes a full invitation (digital 
   }
   assert.equal(decoded, payload);
   assert.deepEqual(bootstrap.parse(decoded), bootstrap.parse(payload));
+  }
+  await call('init',{rate:8000});
+  await context.onmessage({data:{id:++sequence,type:'encode',payload,mode:'near-ultrasonic'}});
+  const unsupported=output.pop();assert.match(unsupported.error,/Near-ultrasonic/);assert.equal(unsupported.waveform,undefined);
 });

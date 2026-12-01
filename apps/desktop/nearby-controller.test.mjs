@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {createRequire} from 'node:module';
+import {randomUUID} from 'node:crypto';
+import {createTestCredentials} from './test-credentials.mjs';
+import {nearbyInterfaces} from './nearby-address.mjs';
+const {createBrowserEnrollmentController}=createRequire(import.meta.url)('./browser-enrollment-ipc.cjs');
+test('nearby IPC enforces project authority, preserves saved TLS configuration, isolates owners and cleans up on Stop Sharing',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'echo-nearby-controller-')),project=randomUUID(),other=randomUUID();
+ const names=['join.echodrop.invalid','preview.echodrop.invalid'],credentials=await createTestCredentials(names[0],names.map(value=>({type:2,value})));
+ const configuration={origin:'https://'+names[0]+':8443',...credentials},deployment={directOrigin:'https://'+names[1]+':8444'};
+ // safeStorage is an isolated test boundary; no production identity is opened.
+ const safeStorage={isEncryptionAvailable:()=>true,encryptString:value=>Buffer.from(value),decryptString:value=>value.toString()};
+ for(const [name,data] of [['browser-https.json',configuration],['live-deployment.json',deployment]])await fs.writeFile(path.join(root,name),JSON.stringify({version:1,sealed:Buffer.from(JSON.stringify(data)).toString('base64')}));
+ const before=await fs.readFile(path.join(root,'browser-https.json'),'utf8');
+ let allowed=false,started=false,dns=null,stops=0;
+ const status=()=>({wifiRunning:started,interfaces:nearbyInterfaces(),dns});
+ const nearby={status,async start(){started=true;return status();},async probe(){return status();},async bindDNS(address,names){dns={address,names};return status();},async stop(){started=false;dns=null;stops++;return status();}};
+ const controller=createBrowserEnrollmentController({directory:()=>root,safeStorage,createNearby:()=>nearby,getStore:async()=>({withContentAuthority:(_actor,_id,_ctx,fn)=>fn({canWrite:allowed,contentWriteFence:false})})});
+ await assert.rejects(controller(project,'dev-nearby-start'),/write access/);assert.equal(started,false);
+ allowed=true;await controller(project,'dev-nearby-start');await assert.rejects(controller(other,'dev-nearby-start'),/another project/);
+ await assert.rejects(controller(other,'dev-nearby-stop'),/another project/);assert.equal(started,true);
+ await assert.rejects(controller(project,'dev-nearby-use',{address:'8.8.8.8'}),/private/);
+ const address=nearbyInterfaces()[0]?.address;assert.ok(address);
+ const bound=await controller(project,'dev-nearby-use',{address});assert.deepEqual(bound.dns.names,names);assert.equal(bound.join,configuration.origin+'/join');
+ await assert.rejects(controller(project,'dev-configure',deployment),/Stop nearby/);
+ await controller(project,'dev-stop');assert.equal(started,false);assert.equal(dns,null);assert.equal(stops,1);
+ assert.equal(await fs.readFile(path.join(root,'browser-https.json'),'utf8'),before);
+ assert.deepEqual(JSON.parse(Buffer.from(JSON.parse(await fs.readFile(path.join(root,'live-deployment.json'),'utf8')).sealed,'base64').toString()),deployment);
+});

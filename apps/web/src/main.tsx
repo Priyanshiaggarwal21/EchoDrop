@@ -1,9 +1,16 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Transport } from './transfer-api';
 import type { PairAPI } from './pairing-api';
 import type { PreviewBridge } from './LivePreview';
-import { WorkspaceApp } from './WorkspaceApp';
+import './fonts.local.css';
+import './styles.css';
+import './workspace.css';
+import './projects.css';
+import './design-system.css';
+import './team-directory.css';
+const WorkspaceApp = lazy(() => import('./WorkspaceApp').then(module => ({ default: module.WorkspaceApp })));
+const BrowserWorkspace = lazy(() => import('./BrowserWorkspace').then(module => ({ default: module.BrowserWorkspace })));
 type Snapshot = {
   health: { timestamp: string };
   state: import('./pairing-api').HostState;
@@ -24,10 +31,16 @@ declare global {
       transfer: Transport;
       download(path: string): Promise<void>;
       pairing: PairAPI;
+      openLiveJoin:(address:string)=>Promise<void>;
+      git:(id:string,action:string,selection?:{ref:string;name:string})=>Promise<Record<string,string>>;
       preview: PreviewBridge;
       project: import('./ProjectShare').ProjectBridge;
     };
   }
 }
 
-createRoot(document.getElementById('root')!).render(<WorkspaceApp />);
+createRoot(document.getElementById('root')!).render(
+  <Suspense fallback={<main className="workspace-main">Opening workspace…</main>}>
+    {window.echoDesktop ? <WorkspaceApp /> : <BrowserWorkspace />}
+  </Suspense>
+);

@@ -12,14 +12,37 @@ export function createIntentionStore(file,collaboration,now=Date.now){
   }catch(error){if(error.code==='ENOENT')return{version:1,epoch:randomUUID(),scopes:[]};throw Error('Intention registry is corrupt or unsupported. Original data preserved.');}
  }
  async function save(data){const folder=path.dirname(file);await fs.mkdir(folder,{recursive:true});if((await fs.lstat(folder)).isSymbolicLink())throw Error('Unsafe intention storage.');if(Buffer.byteLength(JSON.stringify(data))>32*1024*1024)throw Error('Intention registry capacity reached.');await writeAtomic(file,data);}
- return{handle:(fingerprint,request)=>{
-  if(!request||request.version!==1||!['intent-sync','intent-mutate'].includes(request.action)||Object.keys(request).some(key=>!['version','action','projectId','contextId','epoch','since','operation'].includes(key)))throw Error('Unsupported intention operation.');
+ return{migrationJournal:async projectId=>{
+  const data=await load(),scopes=data.scopes.filter(s=>s.projectId===projectId);
+  return {epoch:scopes.length?data.epoch:null,scopes};
+ },departureSnapshot:async(auth,projectId)=>{
+  if(!auth.local||auth.role!=='owner')throw Error('Locked owner authority required.');
+  const d=await load();return d.scopes.filter(s=>s.projectId===projectId).flatMap(s=>s.records.map(r=>{
+   const row={id:r.id,contextId:s.contextId??null,participants:[r.participantId,...(r.handoffs??[]).filter(h=>h.status==='pending').map(h=>h.toId)],state:r.status,version:r.version};
+   if(['resolved','cancelled'].includes(r.status)){
+    const kind=r.status==='resolved'?'resolve':'cancel';
+    const receipt=s.operations.find(o=>o.actor===r.participantId&&o.recordId===r.id&&
+     o.hash===createHash('sha256').update(JSON.stringify({id:o.id,recordId:r.id,kind,baseVersion:r.version-1})).digest('hex'));
+    if(receipt) Object.assign(row,{resolution:'author-decision',receipt});
+   }
+   return row;
+  }));
+ },responsibilities:(fingerprint,q)=>collaboration.withContentAuthority(fingerprint,q.projectId,q.contextId,async auth=>{
+  if(fingerprint!==null||!auth.canWrite)throw Error('Local authorized collection required.');
+  const data=await load(),s=data.scopes.find(s=>s.projectId===q.projectId&&s.contextId===q.contextId);
+  return {revision:s?.revision??0,items:(s?.records??[]).filter(r=>!['resolved','cancelled'].includes(r.status)).map(r=>({category:'intent-work',id:r.id,participants:[r.participantId,...(r.handoffs??[]).filter(h=>h.status==='pending').map(h=>h.toId)],state:r.status}))};
+ }),handle:(fingerprint,request)=>{
+  if(!request||request.version!==1||!['intent-sync','intent-mutate','intent-handoff'].includes(request.action)||Object.keys(request).some(key=>!['version','action','projectId','contextId','epoch','since','operation'].includes(key)))throw Error('Unsupported intention operation.');
   return collaboration.withContentAuthority(fingerprint,request.projectId,request.contextId,async auth=>{
    const data=await load();let scope=data.scopes.find(s=>s.projectId===request.projectId&&s.contextId===request.contextId),dirty=false;
    if(!scope){scope={projectId:request.projectId,...(request.contextId?{contextId:request.contextId}:{}),revision:0,records:[],operations:[]};data.scopes.push(scope);dirty=true;}
    const eligible=new Set([auth.principalId,...auth.recipients.map(p=>p.id)]),stamp=()=>new Date(now()).toISOString();
    const advance=record=>{record.revision=++scope.revision;record.version++;record.updatedAt=stamp();dirty=true;};
    for(const record of scope.records)if(record.status==='active'&&(!eligible.has(record.participantId)||Date.parse(record.expiresAt)<=now())){record.status=eligible.has(record.participantId)?'stale':'revoked';advance(record);}
+   for(const record of scope.records)for(const h of record.handoffs??[])if(h.status==='pending'){
+    const status=!auth.writers.includes(h.fromId)||!auth.writers.includes(h.toId)?'revoked':h.expiresAt<=now()?'expired':record.status!=='active'||record.version!==h.offeredVersion?'stale':null;
+    if(status){h.status=status;h.decidedAt=now();advance(record);}
+   }
    if(dirty)await save(data);
    if(request.action==='intent-sync'){
     if(!Number.isInteger(request.since)||request.since<0||(request.epoch!==undefined&&!intentId(request.epoch)))throw Error('Invalid intention cursor.');
@@ -30,6 +53,24 @@ export function createIntentionStore(file,collaboration,now=Date.now){
     return{version:1,epoch:data.epoch,revision:more?records.at(-1).revision:scope.revision,reset,more,principalId:auth.principalId,canWrite:auth.canWrite,records};
    }
    if(!auth.canWrite)throw Error('Intention editing requires member access.');
+   if(request.action==='intent-handoff'){
+    const o=request.operation;if(!o||Object.keys(o).some(k=>!['id','recordId','baseVersion','kind','successorId'].includes(k))||!intentId(o.id)||!intentId(o.recordId)||!Number.isInteger(o.baseVersion)||!['offer','accept','decline','cancel'].includes(o.kind)||(o.kind==='offer'?!intentId(o.successorId):o.successorId!==undefined))throw Error('Invalid responsibility handoff.');
+    const digest=createHash('sha256').update(JSON.stringify(o)).digest('hex'),prior=scope.operations.find(x=>x.id===o.id);
+    if(prior){if(prior.actor!==auth.principalId||prior.hash!==digest)throw Error('Responsibility operation rebound.');return {accepted:true,id:o.recordId,replayed:true};}
+    const record=scope.records.find(r=>r.id===o.recordId);if(!record||record.version!==o.baseVersion||record.status!=='active')throw Error('Responsibility revision unavailable or stale.');
+    if(data.scopes.reduce((n,s)=>n+s.operations.length,0)>=5000)throw Error('Intention operation capacity reached.');
+    record.handoffs??=[];const h=record.handoffs.at(-1);
+    if(o.kind==='offer'){
+     if(record.participantId!==auth.principalId||o.successorId===auth.principalId||!auth.writers.includes(o.successorId)||h?.status==='pending'||record.handoffs.length>=20)throw Error('Only the current author may offer work to an authorized contributor.');
+     record.handoffs.push({id:o.id,fromId:auth.principalId,toId:o.successorId,status:'pending',offeredVersion:record.version+1,createdAt:now(),expiresAt:Math.min(now()+3600000,Date.parse(record.expiresAt))});
+    }else{
+     if(!h||h.status!=='pending'||h.offeredVersion!==record.version||h.expiresAt<=now()||!auth.writers.includes(h.fromId)||!auth.writers.includes(h.toId))throw Error('Responsibility offer expired, revoked or changed.');
+     if(o.kind==='cancel'?auth.principalId!==h.fromId:auth.principalId!==h.toId)throw Error('Only the intended participant may decide.');
+     h.status=o.kind==='accept'?'accepted':o.kind==='decline'?'declined':'cancelled';h.decidedAt=now();
+     if(o.kind==='accept'){record.participantId=auth.principalId;record.displayName=auth.displayName;}
+    }
+    advance(record);validIntent(record);scope.operations.push({id:o.id,recordId:record.id,actor:auth.principalId,hash:digest});await save(data);return {accepted:true,id:record.id,replayed:false};
+   }
    const op=request.operation;
    if(!op||!intentId(op.id)||!intentId(op.recordId)||!['create','revise','resolve','cancel','acknowledge','coordinate'].includes(op.kind)||!Number.isInteger(op.baseVersion)||op.baseVersion<0||Object.keys(op).some(k=>!['id','recordId','kind','baseVersion','fields','text'].includes(k)))throw Error('Invalid intention mutation.');
    const fields=['create','revise'].includes(op.kind)?intentFields(op.fields):undefined;

@@ -1,3 +1,4 @@
+import {createTestCredentials} from './test-credentials.mjs';
 import {createIntentionStore} from './intention-store.mjs';
 import {createIntentionClient} from './intention-client.mjs';
 import {intentPath,intentFields,intentCollisions} from '../../packages/core/intentions.mjs';
@@ -17,7 +18,7 @@ import { readCertificate, checkKey } from './remote-identity.mjs';
 import { validateRemoteReply } from './remote-reply.mjs';
 
 const credentials = {};
-for (const name of ['host', 'peer', 'attacker']) credentials[name] = { certificate: await fs.readFile(new URL(`./test-fixtures/remote-tls/${name}-cert.pem`, import.meta.url), 'utf8'), key: await fs.readFile(new URL(`./test-fixtures/remote-tls/${name}-key.pem`, import.meta.url), 'utf8') };
+for (const name of ['host', 'peer', 'attacker']) credentials[name] = await createTestCredentials('EchoDrop TEST ONLY '+name);
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'echodrop-remote-'));
   const sealed = new Map();
@@ -75,6 +76,17 @@ test('Windows normalized exact, nested and module claims collide without prefix 
  assert.equal(intentCollisions({...normalized,paths:['src/author'],modules:[]},[record],'me').length,0);
  assert.equal(intentCollisions(normalized,[record],'peer').length,0);
  assert.equal(intentCollisions(normalized,[{...record,status:'resolved'}],'me').length,0);
+});
+test('overlapping work stays advisory while both authorized contributors can publish and revise',async t=>{
+ const f=await ready(t),hostFields={...fields,paths:['src/auth'],modules:['authentication']},peerFields={...fields,paths:['src/auth/login.ts'],modules:['authentication']};
+ const host=operation();host.fields=hostFields;await f.local({action:'intent-mutate',operation:host});
+ const peer=operation();peer.fields=peerFields;await f.ask({action:'intent-mutate',operation:peer});
+ const hostEdit=operation('revise',host.recordId,1);hostEdit.fields={...hostFields,description:'Host still owns the auth changes'};await f.local({action:'intent-mutate',operation:hostEdit});
+ const peerEdit=operation('revise',peer.recordId,1);peerEdit.fields={...peerFields,description:'Peer still owns the login changes'};await f.ask({action:'intent-mutate',operation:peerEdit});
+ const state=await f.local({action:'intent-sync',since:0}),mine=state.records.find(r=>r.id===host.recordId);
+ const collisions=intentCollisions(mine,state.records,state.principalId);assert.equal(collisions.length,1);assert.deepEqual(collisions[0].paths,['src/auth ↔ src/auth/login.ts']);assert.deepEqual(collisions[0].modules,['authentication']);
+ const note={...operation('coordinate',host.recordId,2),text:'I will handle the parser while you update the login flow.'};
+ assert.equal((await f.ask({action:'intent-mutate',operation:note})).accepted,true);
 });
 test('real TLS initial exchange, incremental updates and authored coordination notes',async t=>{
  const f=await ready(t);const first=await f.ask({action:'intent-sync',since:0});assert.equal(first.reset,true);assert.deepEqual(first.records,[]);

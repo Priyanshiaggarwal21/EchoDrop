@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createTestCredentials} from './test-credentials.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -30,7 +31,7 @@ const read=(store,id)=>store.handle(null,{version:1,action:'guardian-list',proje
 const plan=(f,store)=>store.handle(null,{version:1,action:'guardian-create',projectId:f.project.id,operation:{id:randomUUID(),planId:randomUUID(),baseVersion:0,departingId:f.owner,proposal:'step-down',actions:['review-access-dependencies']}});
 
 test('metadata restore invalidates Guardian, recovery and inventory across restart without invalidating another project',async t=>{
- const f=await fixture(t),credentials=async name=>({certificate:await fs.readFile(new URL(`./test-fixtures/remote-tls/${name}-cert.pem`,import.meta.url),'utf8'),key:await fs.readFile(new URL(`./test-fixtures/remote-tls/${name}-key.pem`,import.meta.url),'utf8')});
+ const f=await fixture(t),credentials=name=>createTestCredentials('EchoDrop TEST ONLY integration '+name);
  await f.collaboration.remoteLocal(f.project.id,'import-identity',await credentials('host'));const peer=await credentials('peer'),fingerprint=readCertificate(peer.certificate).fingerprint;
  await f.collaboration.remoteLocal(f.project.id,'create-invitee',{displayName:'Peer'});const person=(await f.collaboration.snapshot(f.project.id)).directory.filter(p=>p.kind==='record').at(-1);
  await f.collaboration.remoteLocal(f.project.id,'trust-peer',{certificate:peer.certificate,fingerprint,principalId:person.id});const draft=(await f.collaboration.execute(f.project.id,{action:'prepare-invitation-draft',recipientId:person.id,role:'member',expiresAt:null})).invitationDrafts.at(-1);await f.collaboration.remoteLocal(f.project.id,'offer',{invitationId:draft.id});await f.collaboration.remoteRequest(fingerprint,{version:1,action:'accept',invitationId:draft.id});

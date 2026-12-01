@@ -18,3 +18,8 @@ Desktop.ini
 .DS_Store
 
 /experiments/lan-connectivity/uploads/
+
+# First-run local open-font cache (downloaded from official providers on user's device)
+/apps/web/src/fonts/
+/apps/web/src/fonts.local.css
+/apps/desktop/browser-fonts.local.css

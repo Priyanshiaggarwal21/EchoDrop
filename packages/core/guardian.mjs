@@ -1,3 +1,5 @@
+import {validateMemberRevocations} from './member-revocation.mjs';
+import {validateAdministrativeReceipt} from './guardian-administration.mjs';
 import {validateInventoryView} from './dependency-inventory.mjs';
 import {validateRecoveryEvidence} from './recovery-evidence.mjs';
 import {validateReadiness} from './guardian-readiness.mjs';
@@ -7,6 +9,15 @@ export const PLAN_STATUSES=['draft','ready-for-review','blocked','cancelled','st
 export const PROPOSED_ACTIONS=['establish-successor-authority','obtain-successor-acceptance','settle-pending-deliveries','review-protected-contexts','review-access-dependencies'];
 export const APPROVALS=['current-owner-review','successor-acceptance','fresh-authority-check'];
 export const RISK_TEXT={
+ 'intent-work':'Resolve, cancel or complete an explicitly accepted Intent Guard handoff; stale or revoked work is not automatically completed.',
+ 'testing-inventory-unavailable':'Testing responsibility evidence is unavailable in this view; refresh from an authorized administrator.',
+ 'testing-work':'Resolve or explicitly reassign outstanding Testing Lab work using Testing Lab before departure.',
+ 'testing-review':'Complete or revoke the persisted testing request, including its independent review and retest. Expiry alone does not resolve work.',
+ 'testing-session':'Close the active testing session/world or settle its controller and joined-participant responsibilities.',
+ 'testing-grant':'Explicitly revoke the guest testing grant in Testing Lab before departure.',
+ 'pending-invitation':'Revoke or resolve pending invitations through collaboration before departure.',
+ 'team-administration':'Resolve associated team administration through the team lifecycle; project removal does not transfer team authority.',
+
  'last-owner':'Departure would remove the final active owner in this scope.',
  'last-administrator':'Departure would leave no other effective administrator in this scope.',
  'protected-context':'Departure would orphan an accessible protected context.',
@@ -25,6 +36,12 @@ export const RISK_TEXT={
 };
 export function assessHandover(authority,sources,proposal){
  const risks=[],add=(code,state,refs=[])=>risks.push({code,state,refs});
+ if(proposal.proposal!=='administrative-step-down'){
+  const inventory=sources.responsibilities;
+  if(!inventory||inventory.projectId!==proposal.projectId||inventory.contextId!==proposal.contextId)add('testing-inventory-unavailable','UNKNOWN');
+  const categories=new Set([...(inventory?.projectId===proposal.projectId&&inventory.contextId===proposal.contextId?inventory.items:[]),...(authority.responsibilityItems??[])].filter(r=>r.participants.includes(proposal.departingId)).map(r=>r.category));
+  for(const category of [...categories].sort())add(category,'BLOCKED');
+ }
  const active=authority.members.filter(m=>m.status==='active'),departing=active.find(m=>m.id===proposal.departingId),successor=active.find(m=>m.id===proposal.successorId);
  if(!departing)add('departing-unavailable','BLOCKED');
  if(departing?.role==='owner'&&!active.some(m=>m.id!==departing.id&&m.role==='owner'))add('last-owner','BLOCKED',[{source:'membership',id:departing.id}]);
@@ -48,8 +65,10 @@ export function assessHandover(authority,sources,proposal){
 const keys=(x,allowed)=>{if(!x||typeof x!=='object'||Array.isArray(x)||Object.keys(x).some(k=>!allowed.includes(k)))throw Error('Invalid Guardian fields.');};
 const date=x=>typeof x==='string'&&Number.isFinite(Date.parse(x));
 export function validPlan(p){
- keys(p,['schemaVersion','id','projectId','contextId','initiatorId','departingId','successorId','proposal','actions','approvals','guard','observedGuard','version','status','assessment','createdAt','updatedAt','history','authorizations']);
- if(p.schemaVersion!==1||!['id','projectId','initiatorId','departingId'].every(k=>intentId(p[k]))||(p.contextId!==undefined&&!intentId(p.contextId))||(p.successorId!==undefined&&!intentId(p.successorId))||!['remove-membership','revoke-access','step-down'].includes(p.proposal)||!Array.isArray(p.actions)||!p.actions.length||p.actions.some(x=>!PROPOSED_ACTIONS.includes(x))||new Set(p.actions).size!==p.actions.length||JSON.stringify(p.approvals)!==JSON.stringify(APPROVALS)||!['guard','observedGuard'].every(k=>/^[a-f0-9]{64}$/.test(p[k]))||!Number.isSafeInteger(p.version)||p.version<1||!PLAN_STATUSES.includes(p.status)||!date(p.createdAt)||!date(p.updatedAt)||p.createdAt>p.updatedAt)throw Error('Invalid Guardian plan.');
+ keys(p,['schemaVersion','id','projectId','contextId','initiatorId','departingId','successorId','proposal','actions','approvals','guard','observedGuard','version','status','assessment','createdAt','updatedAt','history','authorizations','administrativeReceipt','departureReceipt']);
+ if(p.departureReceipt){validateMemberRevocations([p.departureReceipt]);if(p.departureReceipt.guardian?.planId!==p.id||p.departureReceipt.projectId!==p.projectId||p.departureReceipt.principalId!==p.departingId||p.contextId)throw Error('Departure receipt scope mismatch.');}
+ if(p.administrativeReceipt){validateAdministrativeReceipt(p.administrativeReceipt);if(p.administrativeReceipt.planId!==p.id||p.administrativeReceipt.projectId!==p.projectId||p.contextId)throw Error('Administrative receipt scope mismatch.');}
+ if(p.schemaVersion!==1||!['id','projectId','initiatorId','departingId'].every(k=>intentId(p[k]))||(p.contextId!==undefined&&!intentId(p.contextId))||(p.successorId!==undefined&&!intentId(p.successorId))||!['remove-membership','revoke-access','step-down','administrative-step-down'].includes(p.proposal)||!Array.isArray(p.actions)||!p.actions.length||p.actions.some(x=>!PROPOSED_ACTIONS.includes(x))||new Set(p.actions).size!==p.actions.length||JSON.stringify(p.approvals)!==JSON.stringify(APPROVALS)||!['guard','observedGuard'].every(k=>/^[a-f0-9]{64}$/.test(p[k]))||!Number.isSafeInteger(p.version)||p.version<1||!PLAN_STATUSES.includes(p.status)||!date(p.createdAt)||!date(p.updatedAt)||p.createdAt>p.updatedAt)throw Error('Invalid Guardian plan.');
  keys(p.assessment,['state','risks']);if(!['SAFE','UNKNOWN','BLOCKED'].includes(p.assessment.state)||!Array.isArray(p.assessment.risks)||p.assessment.risks.length>500)throw Error('Invalid Guardian assessment.');
  for(const r of p.assessment.risks){keys(r,['code','state','refs']);if(!Object.hasOwn(RISK_TEXT,r.code)||!['UNKNOWN','BLOCKED'].includes(r.state)||!Array.isArray(r.refs)||r.refs.length>1)throw Error('Invalid Guardian evidence.');for(const ref of r.refs){keys(ref,['source','id']);if(!['transfer','queue','membership','context'].includes(ref.source)||!intentId(ref.id))throw Error('Invalid Guardian reference.');}}
  const state=p.assessment.risks.some(r=>r.state==='BLOCKED')?'BLOCKED':p.assessment.risks.length?'UNKNOWN':'SAFE';if(state!==p.assessment.state)throw Error('Invalid Guardian classification.');
@@ -59,7 +78,8 @@ export function validPlan(p){
  if(p.history.at(-1).status!==p.status)throw Error('Invalid Guardian history state.');return p;
 }
 export function validateGuardianReply(r,scope){
- keys(r,['version','principalId','canPlan','members','records','next','more','readiness','recoveryEvidence','inventory']);if(r.version!==1||!intentId(r.principalId)||typeof r.canPlan!=='boolean'||!Array.isArray(r.members)||r.members.length>1000||!Array.isArray(r.records)||r.records.length>25||!Number.isInteger(r.next)||r.next<0||typeof r.more!=='boolean')throw Error('Invalid Guardian reply.');
+ keys(r,['version','principalId','canPlan','members','records','next','more','readiness','recoveryEvidence','inventory','departureReadiness']);if(r.version!==1||!intentId(r.principalId)||typeof r.canPlan!=='boolean'||!Array.isArray(r.members)||r.members.length>1000||!Array.isArray(r.records)||r.records.length>25||!Number.isInteger(r.next)||r.next<0||typeof r.more!=='boolean')throw Error('Invalid Guardian reply.');
+ if(r.departureReadiness!==undefined){if(!Array.isArray(r.departureReadiness)||r.departureReadiness.length!==r.records.length)throw Error('Invalid departure assessments.');for(const [i,a] of r.departureReadiness.entries())if(!a||a.policy!=='never-provisioned-project-member/v1'||a.scope!=='project-membership'||a.hostAuthorityTransferred!==false||a.projectId!==scope.projectId||a.planId!==r.records[i].id||!Array.isArray(a.blockers)||a.blockers.some(b=>typeof b!=='string')||a.eligible!==(a.blockers.length===0))throw Error('Invalid departure eligibility.');}
  for(const m of r.members){keys(m,['id','role','status','usable']);if(!intentId(m.id)||!['owner','admin','member','guest'].includes(m.role)||!['active','removed'].includes(m.status)||typeof m.usable!=='boolean')throw Error('Invalid Guardian member.');}
  for(const p of r.records){validPlan(p);if(p.projectId!==scope.projectId||p.contextId!==scope.contextId)throw Error('Guardian response scope mismatch.');}if(!Array.isArray(r.readiness)||r.readiness.length!==r.records.length)throw Error('Server readiness evidence missing.');return {...r,...(r.inventory?{inventory:validateInventoryView(r.inventory,scope)}:{}),recoveryEvidence:validateRecoveryEvidence(r.recoveryEvidence??[],scope),readiness:r.readiness.map((item,i)=>validateReadiness(item,r.records[i],RISK_TEXT))};
 }

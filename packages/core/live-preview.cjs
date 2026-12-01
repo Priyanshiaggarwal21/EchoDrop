@@ -24,7 +24,7 @@ async function checkHidden(filename) {
   if (stdout.trim() !== '0') throw fail(403, 'Private file unavailable.');
 }
 
-function createLivePreview({ now = Date.now } = {}) {
+function createLivePreview({ now = Date.now, listenHost = '0.0.0.0' } = {}) {
   let active = null, changing = false;
   async function stop() {
     const old = active;
@@ -49,7 +49,7 @@ function createLivePreview({ now = Date.now } = {}) {
     if (!route || active !== state) throw fail(401, 'Preview grant required.');
     const key = digest(route[1]).toString('hex');
     const grant = state.grants.get(key);
-    if (!grant || !timingSafeEqual(grant.hash, digest(route[1])) || grant.expiresAt <= now() || !grant.authorized()) {
+    if (!grant || !timingSafeEqual(grant.hash, digest(route[1])) || grant.expiresAt <= now() || !await grant.authorized()) {
       state.grants.delete(key); throw fail(401, 'Preview grant expired or invalid.');
     }
     // Sandboxed module scripts/fonts use an opaque Origin. Only preview-granted static
@@ -91,7 +91,7 @@ function createLivePreview({ now = Date.now } = {}) {
         offset += result.bytesRead;
       }
       if ((await fs.realpath(target)) !== resolved || (await fs.lstat(target)).isSymbolicLink()) throw fail(403, 'Project changed during access.');
-      if (active !== state || grant.expiresAt <= now() || !grant.authorized()) throw fail(401, 'Preview stopped or expired.');
+      if (active !== state || grant.expiresAt <= now() || !await grant.authorized()) throw fail(401, 'Preview stopped or expired.');
       response.writeHead(200, { 'Content-Type': type, 'Content-Length': offset });
       response.end(request.method === 'HEAD' ? undefined : bytes.subarray(0, offset));
     } finally { await file.close(); }
@@ -124,7 +124,7 @@ function createLivePreview({ now = Date.now } = {}) {
           res.writeHead(error.status || (error.code === 'ENOENT' || error.code === 'ENOTDIR' ? 404 : 500));
           res.end(error.status ? error.message : 'Preview file unavailable.');
         }));
-        await new Promise((resolve, reject) => { state.server.once('error', reject); state.server.listen(0, '0.0.0.0', resolve); });
+        await new Promise((resolve, reject) => { state.server.once('error', reject); state.server.listen(0, listenHost, resolve); });
         state.port = state.server.address().port;
         active = state;
         return this.status();

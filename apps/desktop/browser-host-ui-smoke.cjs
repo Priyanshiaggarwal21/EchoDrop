@@ -1,0 +1,75 @@
+// Production React renderer + preload + registry/collaboration/content IPC, isolated profile.
+// OS certificate/save pickers are deterministic test doubles. Legacy workspace startup is stubbed.
+const {app,BrowserWindow,ipcMain,safeStorage,session}=require('electron');
+const fs=require('node:fs/promises'),sync=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
+const {X509Certificate,createHash}=require('node:crypto'),{pathToFileURL}=require('node:url'),assert=require('node:assert/strict');
+const root=sync.mkdtempSync(path.join(os.tmpdir(),'echodrop-host-ui-'));app.setPath('userData',path.join(root,'profile'));let host,browser,liveWindow,vite;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function js(win,source){return win.webContents.executeJavaScript(source,true);}
+async function until(win,condition){for(let i=0;i<300;i++){if(await js(win,condition))return;await sleep(50);}throw Error('Timeout: '+condition+'\n'+await js(win,'document.body.innerText'));}
+async function click(win,text){const q=JSON.stringify(text);await until(win,`[...document.querySelectorAll('button,summary')].some(b=>b.textContent.toLowerCase().includes(${q}.toLowerCase())&&!b.matches(':disabled')&&!b.closest('[hidden]'))`);await js(win,`[...document.querySelectorAll('button,summary')].find(b=>b.textContent.toLowerCase().includes(${q}.toLowerCase())&&!b.matches(':disabled')&&!b.closest('[hidden]')).click()`);await sleep(100);}
+async function input(win,selector,value){await js(win,`{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event(e instanceof HTMLSelectElement?'change':'input',{bubbles:true}));}`);}
+async function run(){
+ await app.whenReady();const {createTestCredentials}=await import('./test-credentials.mjs');const {certificate,key}=await createTestCredentials('127.0.0.1',[{type:7,ip:'127.0.0.1'},{type:2,value:'localhost'}]);const reserve=net.createServer();await new Promise(r=>reserve.listen(0,'127.0.0.1',r));const port=reserve.address().port;await new Promise(r=>reserve.close(r));const origin='https://127.0.0.1:'+port;
+ const previewReserve=net.createServer();await new Promise(r=>previewReserve.listen(0,'127.0.0.1',r));const previewOrigin='https://localhost:'+previewReserve.address().port;await new Promise(r=>previewReserve.close(r));
+ const projectRoot=path.join(root,'project');await fs.mkdir(path.join(projectRoot,'public'),{recursive:true});
+ await fs.mkdir(path.join(projectRoot,'node_modules'));
+ for(const name of ['react','react-dom','scheduler'])await fs.symlink(path.resolve(__dirname,'../../node_modules',name),path.join(projectRoot,'node_modules',name),'junction');
+ await fs.writeFile(path.join(projectRoot,'package.json'),JSON.stringify({type:'module',dependencies:{react:'*','react-dom':'*'}}));
+ await fs.writeFile(path.join(projectRoot,'index.html'),'<div id="app"></div><script type="module">import React from "react";import {createRoot} from "react-dom/client";createRoot(document.querySelector("#app")).render(React.createElement("p",{id:"event"},"Live integration"));import.meta.hot.on("echo-integration",()=>document.querySelector("#event").textContent="HMR after idle");</script>');
+ await fs.writeFile(path.join(projectRoot,'public','fixture.json'),JSON.stringify({version:1}));
+ const {startFixture}=await import('./live-vite-fixture.mjs');
+ const fixture=await startFixture({configFile:false,root:await fs.realpath(projectRoot),logLevel:'error'});vite=fixture.vite;
+ await fs.writeFile(path.join(root,'certificate.pem'),certificate);await fs.writeFile(path.join(root,'key.pem'),key);await fs.mkdir(path.join(root,'saved'));
+ const entry=pathToFileURL(path.join(__dirname,'../web/dist/index.html')).href;
+ const trusted=e=>{assert.equal(e.sender,host.webContents);assert.equal(e.senderFrame.url.split('#')[0],entry);};
+ const registry=require('./registry-ipc.cjs').installProjectRegistry({ipcMain,trusted,parent:()=>host,registryFile:()=>path.join(root,'projects','registry.json'),collaborationFile:()=>path.join(root,'projects','collaboration.json'),safeStorage,ui:{dialog:{showOpenDialog:async(_parent,options)=>({canceled:false,filePaths:[path.join(root,options.title.includes('certificate chain')?'certificate.pem':options.title.includes('private key')?'key.pem':options.title.includes('Associate')?'project':'saved')]})},shell:{openPath:async()=>''}}});
+ for(const channel of ['restore','start'])ipcMain.handle('workspace:'+channel,()=>({ready:false}));ipcMain.handle('workspace:state',()=>({state:{devices:[]}}));ipcMain.handle('workspace:preview',()=>({running:false}));
+ host=new BrowserWindow({show:false,width:1280,height:1000,webPreferences:{preload:path.join(__dirname,'preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true}});await host.loadURL(entry);
+ await click(host,'Enter EchoDrop');await click(host,'Create Project');await input(host,'form.project-create input[maxlength="120"]','Native UI project');await click(host,'More options');await click(host,'Choose folder');await click(host,'Create & open project');await until(host,"!!document.querySelector('.project-detail')");const projectId=await js(host,'history.state.echoNavigation.projectId');assert(projectId);
+ await click(host,'Open preview tools');await click(host,'Live Dev Preview');await click(host,'First-time Android / browser enrollment');await input(host,'input[placeholder="https://echodrop.example.com:8443"]',origin);await click(host,'Select certificate chain');await input(host,'input[value="localhost:5173"]',fixture.url);await click(host,'One-time trusted deployment setup');await input(host,'input[placeholder="https://preview.lan:8444"]',previewOrigin);await click(host,'Save deployment');await until(host,"document.body.innerText.includes('Deployment saved securely')");await click(host,'Share Live');await until(host,"document.body.innerText.includes('Sharing with enrolled project members')");await click(host,'Create single-use');await until(host,"[...document.querySelectorAll('textarea')].some(e=>e.value.includes('/join#invite='))");const invite=await js(host,"[...document.querySelectorAll('textarea')].find(e=>e.value.includes('/join#invite=')).value");
+ const ses=session.fromPartition('persist:host-browser-ui');ses.setCertificateVerifyProc((request,callback)=>callback(['127.0.0.1','localhost'].includes(request.hostname)&&new X509Certificate(request.certificate.data).fingerprint256===new X509Certificate(certificate).fingerprint256?0:-3));browser=new BrowserWindow({show:false,webPreferences:{session:ses,nodeIntegration:false,contextIsolation:true,sandbox:true}});await browser.loadURL(invite);await input(browser,'#name','Browser from native UI');await click(browser,'Request host approval');await until(browser,'!busy');const fp=await js(browser,'fingerprint');await until(host,"document.body.innerText.includes('Browser from native UI')");assert((await js(host,"document.querySelector('.collab-disclosure article').innerText")).includes(fp));await browser.reload();await until(browser,"document.getElementById('result')?.textContent.includes('pending')");await js(browser,"document.getElementById('verified').click()");await js(host,"document.querySelector('.collab-disclosure article input').click()");await click(host,'Approve browser for this project');await until(browser,"!busy&&!document.getElementById('sharing').hidden");
+
+ await browser.reload();await until(browser,"document.getElementById('sharing')?.hidden===false");
+ // Discovery must appear without a viewer refresh or another approval.
+ await until(browser,"!busy&&!document.getElementById('open-live').hidden");
+ browser.webContents.setWindowOpenHandler(()=>({action:'allow',overrideBrowserWindowOptions:{show:false,webPreferences:{session:ses,nodeIntegration:false,contextIsolation:true,sandbox:true}}}));
+ const opened=new Promise(resolve=>browser.webContents.once('did-create-window',win=>{liveWindow=win;resolve();}));
+ await click(browser,'Open Live App');await opened;await until(liveWindow,"document.body?.innerText.includes('Live integration')");
+ await sleep(17000);vite.ws.send({type:'custom',event:'echo-integration',data:1});await until(liveWindow,"document.body.innerText.includes('HMR after idle')");
+ const html=await fs.readFile(path.join(projectRoot,'index.html'),'utf8');await fs.writeFile(path.join(projectRoot,'index.html'),html.replace('Live integration','Updated from disk'));
+ await until(liveWindow,"document.body?.innerText.includes('Updated from disk')");
+ await js(liveWindow,"location.reload()");await until(liveWindow,"document.body?.innerText.includes('Updated from disk')");
+ if(process.argv.includes('--live-only')){
+  assert.equal(await js(liveWindow,"fetch('/fixture.json').then(r=>r.json()).then(v=>v.version)"),1);
+  await vite.close();vite=undefined;assert.equal(await js(liveWindow,"fetch('/',{cache:'no-store'}).then(r=>r.ok)"),false);
+  await click(host,'Revoke browser identity');
+  assert.equal(await js(liveWindow,"fetch('/').then(r=>r.status)"),403);
+  await click(host,'Stop Sharing');await until(host,"document.body.innerText.includes('Sharing stopped.')");assert.equal(await js(liveWindow,"fetch('/',{cache:'no-store'}).then(()=>false,()=>true)"),true);await click(host,'Stop HTTPS');
+  console.log('PASS unified Share once, automatic enrolled-member discovery, actual Chrome route selection, React/Vite rendering, idle HMR, watched edit, reload, revocation and Stop Sharing. Test TLS trust and certificate pickers are isolated fixtures.');return;
+ }
+ await js(host,'history.back()');await click(host,'Open project tools');
+ await js(browser,"{const dt=new DataTransfer();dt.items.add(new File(['native UI bytes'],'same.txt',{type:'text/plain'}));document.getElementById('file').files=dt.files;void 0;}");await click(browser,'Share selected file');await until(browser,"!busy&&document.getElementById('progress').textContent.includes('Completed')");
+ await click(host,'Refresh access & history');await until(host,"document.querySelector('.pt-history')?.textContent.includes('same.txt')");await click(host,'Save verified copy');await until(host,"document.body.innerText.includes('Saved same.txt in new folder')");const dirs=await fs.readdir(path.join(root,'saved'));assert.equal(dirs.length,1);assert.equal(await fs.readFile(path.join(root,'saved',dirs[0],'same.txt'),'utf8'),'native UI bytes');
+ await js(host,"{const e=document.querySelector('.pt-compose input[type=file]'),dt=new DataTransfer();dt.items.add(new File(['native host return'],'same.txt',{type:'text/plain'}));e.files=dt.files;e.dispatchEvent(new Event('change',{bubbles:true}));}");await input(host,'.pt-send select',await js(host,"[...document.querySelector('.pt-send select').options].find(o=>o.textContent.includes('Browser from native UI')).value"));await js(host,"document.querySelector('.pt-send input[type=checkbox]').click()");await click(host,'Review & share');await until(host,"document.body.innerText.includes('Verified and shared')");
+ await click(browser,'Refresh access');await until(browser,'!busy');const download=new Promise((resolve,reject)=>ses.once('will-download',(_e,item)=>{item.setSavePath(path.join(root,'browser-return.txt'));item.once('done',(_event,state)=>state==='completed'?resolve():reject(Error(state)));}));await click(browser,'Accept / resume');await Promise.race([download,sleep(10000).then(()=>{throw Error('Download timeout');})]);assert.equal(await fs.readFile(path.join(root,'browser-return.txt'),'utf8'),'native host return');
+ const {bundleFixture}=await import('./test-fixtures/git-bundle.mjs'),bundle=bundleFixture();
+ // The binary fixture requires explicit Secret-Safe consent; model that user decision only here.
+ await js(browser,"window.confirm=message=>message.startsWith('Secret-Safe review: ');void 0");
+ await js(browser,'{const bytes=Uint8Array.from(atob('+JSON.stringify(bundle.bytes.toString('base64'))+'),c=>c.charCodeAt(0)),dt=new DataTransfer();dt.items.add(new File([bytes],"changes.bundle"));document.getElementById("file").files=dt.files;void 0;}');
+ await click(browser,'Share selected file');await until(browser,"!busy&&document.getElementById('progress').textContent.includes('Completed')");
+ await click(host,'Refresh access & history');await until(host,"document.querySelector('.pt-history')?.textContent.includes('changes.bundle')");
+ await js(host,"[...document.querySelectorAll('.pt-history li')].find(row=>row.textContent.includes('changes.bundle')).querySelector('button').click()");
+ await until(host,"document.body.innerText.includes('Saved changes.bundle in new folder')");
+ const saved=await fs.readdir(path.join(root,'saved'));let receivedBundle;
+ for(const dir of saved){const file=path.join(root,'saved',dir,'changes.bundle');if(await fs.stat(file).catch(()=>null))receivedBundle=file;}
+ assert(receivedBundle);assert.deepEqual(await fs.readFile(receivedBundle),bundle.bytes);
+ require('node:child_process').execFileSync('git',['init','-q',projectRoot],{windowsHide:true});
+ const before=await fs.readFile(path.join(projectRoot,'index.html'),'utf8'),{gitChanges}=await import('./project-git.mjs');
+ const canonicalRoot=await fs.realpath(projectRoot);
+ const imported=await registry.withGitAuthority(projectId,true,()=>gitChanges(canonicalRoot,'import',receivedBundle));
+ assert(imported.status.includes(bundle.id));assert.equal(await fs.readFile(path.join(projectRoot,'index.html'),'utf8'),before);
+ await click(host,'Collaborate');await click(host,'Teams & people');await click(host,'Secure remote collaboration');await click(host,'First-time Android / browser enrollment');await click(host,'Refresh enrollment state');await click(host,'Revoke browser identity');await click(browser,'Refresh access');await until(browser,'!busy');assert((await js(browser,"document.getElementById('result').textContent")).includes('denied'));assert.equal(await js(liveWindow,"fetch('/').then(r=>r.status)"),403);await js(host,'window.echoDesktop.remoteCollaboration.run('+JSON.stringify(projectId)+',"browser-dev-stop")');await click(host,'Stop HTTPS');
+ await vite.close();vite=undefined;console.log('PASS live project Share Live, signed browser viewer, React dependency loading, HMR after 17 seconds idle, watched file update, reload, revocation and stop; production Electron renderer/preload/IPC: create project, QR invitation generation/manual join, explicit approval, browser upload/native verified save, host UI upload/browser verified download, authorized Git bundle receive/import preserving working files, revoke and deny. Picker selections and legacy startup are test doubles; TLS trust is isolated test pinning.');
+}
+run().then(()=>finish(0)).catch(e=>{console.error(e);finish(1);});function finish(code){liveWindow?.destroy();browser?.destroy();host?.destroy();void vite?.close();console.log('Isolated profile retained: '+root);app.exit(code);}

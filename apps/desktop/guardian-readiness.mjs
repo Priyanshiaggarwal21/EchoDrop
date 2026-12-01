@@ -1,3 +1,4 @@
+import {recoveryAssessment} from './guardian-evidence.mjs';
 import {inventoryBlocked} from '../../packages/core/dependency-inventory.mjs';
 import {assessHandover,validPlan} from '../../packages/core/guardian.mjs';
 import {approvalDigest} from './guardian-approvals.mjs';
@@ -20,9 +21,12 @@ export function assessExecutionReadiness(p,auth,sources,guard,now=Date.now()){
  add('successor-acceptance',acceptance&&acceptance.actorId===p.successorId&&acceptance.actorId!==approval?.actorId?'PASS':'BLOCKED',consentRef);
  const bindings=a?[{actorId:a.requesterId,identityBinding:a.requesterBinding},...a.decisions]:[];
  add('identity-bindings',bindings.length===3&&bindings.every(d=>member(d.actorId)?.currentIdentityBinding===d.identityBinding)?'PASS':'BLOCKED',consentRef);
- // No supported recovery-verification source exists. Absence is UNKNOWN, not a fabricated guarantee.
+ const recovery=recoveryAssessment(sources.recoveryEvidence??[],p,auth,now);
+ add('recovery-metadata',recovery.status);
+ const selected=sources.selectedFileEvidence??[];const valid=selected.some(r=>r.projectId===p.projectId&&!p.contextId&&r.verification?.status==='VERIFIED'&&r.verification.coverage==='selected-files-only'&&r.verification.completeRecovery===false&&r.verification.verifiedAt<=now&&r.verification.expiresAt>now);add('recovery-selected-files',valid?'PASS':selected.length?'BLOCKED':'UNKNOWN');
+ // Metadata verification does not establish file, identity or host recovery.
  add('recovery-capability','UNKNOWN');
- const remotePending=sources.inventory?.devices.some(d=>d.principalId===p.departingId&&d.status==='BLOCKED'&&d.report&&inventoryBlocked(d.report));
+ const remotePending=sources.inventory?.devices.some(d=>d.principalId===p.departingId&&(d.unresolvedDependencies!==undefined?d.unresolvedDependencies:d.status==='BLOCKED'&&d.report&&inventoryBlocked(d.report)));
  add('device-inventory',remotePending?'BLOCKED':'UNKNOWN',member(p.departingId)?[ref('membership',p.departingId)]:planRef);
  for(const r of assessHandover(auth,sources,p).risks)add('risk:'+r.code,r.state,r.refs.length?r.refs:planRef);
  const unique=[...new Map(checks.map(c=>[JSON.stringify(c),c])).values()].sort((x,y)=>x.code.localeCompare(y.code)||JSON.stringify(x.evidence).localeCompare(JSON.stringify(y.evidence)));

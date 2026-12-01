@@ -23,9 +23,10 @@ import { createCollaborationStore } from './collaboration-store.mjs';
 import { createRemoteTransport } from './remote-transport.mjs';
 import { readCertificate, checkKey } from './remote-identity.mjs';
 import { validateRemoteReply } from './remote-reply.mjs';
+import {createTestCredentials} from './test-credentials.mjs';
 
 const credentials = {};
-for (const name of ['host', 'peer', 'attacker']) credentials[name] = { certificate: await fs.readFile(new URL(`./test-fixtures/remote-tls/${name}-cert.pem`, import.meta.url), 'utf8'), key: await fs.readFile(new URL(`./test-fixtures/remote-tls/${name}-key.pem`, import.meta.url), 'utf8') };
+for (const name of ['host', 'peer', 'attacker']) credentials[name] = await createTestCredentials(`EchoDrop TEST ONLY ${name}`);
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'echodrop-remote-'));
   const sealed = new Map();
@@ -70,8 +71,40 @@ async function fixture(t) {
 const intent=(extra={})=>({id:randomUUID(),participantId:randomUUID(),description:'Actual work',status:'active',paths:['src/auth'],modules:[],expiresAt:new Date(Date.now()+3600000).toISOString(),updatedAt:new Date().toISOString(),...extra});
 const empty=()=>({intentions:[],contracts:[],environments:[],transfers:[]});
 test('Pulse prioritizes collisions and labels stale handoff inference with no arbitrary health score',()=>{const a=intent(),b=intent({paths:['src/auth/login']});const result=derivePulse({...empty(),intentions:[a,b],transfers:[{id:randomUUID(),senderId:a.participantId,recipientId:b.participantId,name:'Build',state:'uploading',createdAt:new Date(Date.now()-90000000).toISOString()}]});assert.equal(result[0].severity,'high');assert(result.some(r=>r.key.startsWith('handoff:')&&r.inferred));assert(!derivePulse({...empty(),intentions:[a,intent({paths:['src/billing']})]}).some(r=>r.key.startsWith('collision:')));});
+test('testing blockers stay linked to their source and a retest is not duplicated as a request',()=>{
+ const at=new Date().toISOString(),owner=randomUUID(),requester=randomUUID(),tester=randomUUID(),buildId=randomUUID();
+ const mission={id:randomUUID(),kind:'mission',status:'active',fields:{title:'Checkout coverage',buildId,kind:'coverage',status:'active'},authorId:owner,updatedAt:at};
+ const bug={id:randomUUID(),kind:'bug',status:'retest-requested',fields:{title:'Checkout retry loop',buildId},authorId:owner,updatedAt:at};
+ const pending={id:randomUUID(),missionId:mission.id,requesterId:requester,participantId:tester,coverage:['Android'],status:'pending',updatedAt:at};
+ const retest={id:randomUUID(),missionId:mission.id,requesterId:requester,participantId:tester,coverage:['Android retry'],status:'retest-requested',updatedAt:at};
+ const records=derivePulse({...empty(),testing:{records:[mission,bug],exchangeRequests:[pending,retest]}});
+ const bugAlert=records.find(r=>r.key==='testing-bug:'+bug.id),missionAlert=records.find(r=>r.key==='testing-mission:'+mission.id),pendingAlert=records.find(r=>r.key==='testing-request:'+pending.id),retestAlert=records.find(r=>r.key==='testing-request:'+retest.id);
+ assert.equal(bugAlert.severity,'high');assert.deepEqual(bugAlert.refs,[bug.id]);assert.equal(JSON.parse(bugAlert.evidence).buildId,buildId);
+ assert.equal(records.filter(r=>r.refs.includes(bug.id)).length,1);
+ assert.equal(missionAlert.severity,'warning');assert.deepEqual(missionAlert.refs,[mission.id]);
+ assert.equal(pendingAlert.severity,'warning');assert.deepEqual(pendingAlert.refs,[pending.id]);
+ assert.equal(retestAlert.severity,'high');assert.deepEqual(retestAlert.refs,[retest.id]);
+});
 async function localFixture(t){const root=await fs.mkdtemp(path.join(os.tmpdir(),'echodrop-pulse-'));t.after(async()=>{assert.equal(path.dirname(root),os.tmpdir());assert(path.basename(root).startsWith('echodrop-pulse-'));await fs.rm(root,{recursive:true,force:true});});const principalId=randomUUID(),projectId=randomUUID(),sealed=new Map();const protection={seal(x){const id=randomUUID();sealed.set(id,x);return id;},open(id){if(!sealed.has(id))throw Error();return sealed.get(id);}};let denied=false;const collaboration={withContentAuthority:async(fp,p,c,fn)=>{if(denied||p!==projectId||c)throw Error('denied');return fn({principalId,canWrite:fp!=='guest'});}};const sources={...empty(),intentions:[intent({participantId:principalId})]};const file=path.join(root,'pulse.json');const options={protection,collect:async()=>sources};const store=createPulseStore(file,collaboration,options);const call=q=>store.handle(null,{version:1,projectId,...q});return{root,file,call,sources,principalId,projectId,protection,collaboration,options,store,revoke:()=>{denied=true;}};}
 test('Pulse history deduplicates observations, persists and records version-safe decisions',async t=>{const f=await localFixture(t);let r=await f.call({action:'pulse-sync',since:0});const first=r.records[0];r=await f.call({action:'pulse-sync',since:0});assert.equal(r.records[0].events.length,1);const operation={id:randomUUID(),recordId:first.id,kind:'acknowledge',baseVersion:first.version};await f.call({action:'pulse-mutate',operation});await f.call({action:'pulse-mutate',operation});const restored=createPulseStore(f.file,f.collaboration,f.options);r=await restored.handle(null,{version:1,projectId:f.projectId,action:'pulse-sync',since:0});assert.equal(r.records[0].status,'acknowledged');assert.equal(r.records[0].events.length,2);assert.equal((await f.call({action:'pulse-mutate',operation:{...operation,id:randomUUID(),kind:'resolve'}})).conflict,true);f.sources.intentions[0].description='New evidence';r=await f.call({action:'pulse-sync',since:0});assert.equal(r.records[0].status,'open');assert.equal(r.records[0].events.at(-1).kind,'evidence-changed');});
+test('Pulse decisions are manual, versioned and recorded through clearing of a resolved blocker',async t=>{
+ const f=await localFixture(t),other=intent({participantId:randomUUID(),paths:['src/auth/login.ts']});
+ f.sources.intentions.push(other);
+ let reply=await f.call({action:'pulse-sync',since:0}),collision=reply.records.find(r=>r.key.startsWith('collision:'));
+ assert.equal(collision.severity,'high');assert.equal(collision.status,'open');
+ const decide=async(kind,baseVersion)=>f.call({action:'pulse-mutate',operation:{id:randomUUID(),recordId:collision.id,kind,baseVersion}});
+ assert.equal((await decide('acknowledge',collision.version)).accepted,true);
+ assert.equal((await decide('resolve',collision.version)).conflict,true);
+ reply=await f.call({action:'pulse-sync',since:0});collision=reply.records.find(r=>r.key.startsWith('collision:'));
+ assert.equal((await decide('resolve',collision.version)).accepted,true);
+ reply=await f.call({action:'pulse-sync',since:0});collision=reply.records.find(r=>r.key.startsWith('collision:'));
+ assert.equal(collision.status,'resolved');
+ assert.equal((await decide('reopen',collision.version)).accepted,true);
+ f.sources.intentions[1].status='resolved';
+ reply=await f.call({action:'pulse-sync',since:0});collision=reply.records.find(r=>r.key.startsWith('collision:'));
+ assert.equal(collision.status,'cleared');assert.equal(collision.events.at(-1).kind,'no-longer-in-current-findings');
+ assert.deepEqual(collision.events.map(e=>e.kind),['observed','acknowledge','resolve','reopen','no-longer-in-current-findings']);
+});
 test('Pulse rejects history operations that are not bound to a stored record',async t=>{const f=await localFixture(t);await f.call({action:'pulse-sync',since:0});const envelope=JSON.parse(await fs.readFile(f.file,'utf8'));const data=JSON.parse(f.protection.open(envelope.sealed));data.scopes[0].operations.push({id:randomUUID(),actor:f.principalId,recordId:randomUUID(),hash:'a'.repeat(64)});await fs.writeFile(f.file,JSON.stringify({version:1,sealed:f.protection.seal(JSON.stringify(data))}));await assert.rejects(f.call({action:'pulse-sync',since:0}),/corrupt/);});
 test('Pulse denies scope access, guest mutations and revocation; hidden sources never leak from history',async t=>{const f=await localFixture(t);const r=await f.call({action:'pulse-sync',since:0});await assert.rejects(f.store.handle('guest',{version:1,projectId:f.projectId,action:'pulse-mutate',operation:{id:randomUUID(),recordId:r.records[0].id,kind:'resolve',baseVersion:1}}));await assert.rejects(f.call({action:'pulse-sync',since:0,projectId:randomUUID()}));await assert.rejects(f.call({action:'pulse-sync',since:0,contextId:randomUUID()}));f.sources.intentions=[];assert.equal((await f.call({action:'pulse-sync',since:0})).records.length,0);f.revoke();await assert.rejects(f.call({action:'pulse-sync',since:0}));});
 test('Pulse corruption preserves original storage and blocks reads',async t=>{const f=await localFixture(t);await f.call({action:'pulse-sync',since:0});await fs.writeFile(f.file,'bad storage');await assert.rejects(f.call({action:'pulse-sync',since:0}),/corrupt/);assert.equal(await fs.readFile(f.file,'utf8'),'bad storage');});

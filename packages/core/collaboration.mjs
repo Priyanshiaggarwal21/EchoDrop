@@ -1,3 +1,5 @@
+import {validateMemberRevocations} from './member-revocation.mjs';
+import {validateAdministrativeReceipt} from './guardian-administration.mjs';
 import { isProjectId } from './projects.mjs';
 
 export const ROLES = Object.freeze(['owner', 'admin', 'member', 'guest']);
@@ -23,6 +25,8 @@ export function contextAccess(data, projectId, contextId, actorId) {
 // A corrupt authorization graph fails closed as a whole; never salvage grants in isolation.
 export function validateCollaboration(data) {
   if (!data || data.version !== 1 || !isProjectId(data.localPrincipalId)) throw new Error('Unsupported collaboration registry.');
+  validateMemberRevocations(data.memberRevocations);
+  if(data.administrativeReceipts!==undefined){if(!Array.isArray(data.administrativeReceipts)||data.administrativeReceipts.length>500)throw Error('Invalid administrative receipts.');const ids=new Set(),plans=new Set();for(const receipt of data.administrativeReceipts){validateAdministrativeReceipt(receipt);if(ids.has(receipt.id)||plans.has(receipt.planId))throw Error('Duplicate administrative receipt.');ids.add(receipt.id);plans.add(receipt.planId);}}
   const collections = ['principals', 'scopes', 'teams', 'projectMembers', 'teamMembers', 'contexts', 'contextMembers', 'associations'];
   for (const key of collections) {
     if (!Array.isArray(data[key])) throw new Error('Invalid collaboration collection.');
@@ -69,5 +73,13 @@ export function validateCollaboration(data) {
     for (const entity of entities) if (entity.status === 'active' && !members.some(member => member[scopeKey] === entity.id && member.status === 'active' && member.role === 'owner')) throw new Error('An active scope must retain an owner.');
   }
   for (const context of data.contexts) if (context.status === 'active' && !data.contextMembers.some(member => member.contextId === context.id && member.status === 'active' && member.role === 'owner' && isManager(projectRole(data, context.projectId, member.principalId)))) throw new Error('An active context must retain an authorized owner.');
+  if (data.browserGrants !== undefined) {
+    if (!Array.isArray(data.browserGrants) || data.browserGrants.length>500) throw Error('Invalid browser grants.');
+    const fingerprints=new Set(), identities=new Set();
+    for(const g of data.browserGrants){
+      if(!/^[a-f0-9]{64}$/.test(g.fingerprint)||fingerprints.has(g.fingerprint)||identities.has(g.principalId)||!projects.has(g.projectId)||principals.get(g.principalId)?.kind!=='record'||!['active','revoked'].includes(g.status)||!Number.isSafeInteger(g.expiresAt)) throw Error('Invalid browser grant binding.');
+      fingerprints.add(g.fingerprint);identities.add(g.principalId);
+    }
+  }
   return data;
 }

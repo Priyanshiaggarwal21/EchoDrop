@@ -16,6 +16,8 @@ export function validateProjectInput(value) {
 export function validateProject(value) {
   if (!object(value) || value.version !== PROJECT_VERSION || !isProjectId(value.id)) throw new Error('Unsupported or invalid project record.');
   validateProjectInput({ name: value.name, description: value.description, type: value.type, origin: value.origin });
+  if(value.lifecycleHistory!==undefined&&(!Array.isArray(value.lifecycleHistory)||value.lifecycleHistory.length>500||value.lifecycleHistory.some(e=>!e||!['created','edited','archived','restored','metadata-restored'].includes(e.action)||typeof e.at!=='string'||!Number.isFinite(Date.parse(e.at)))))throw Error('Invalid project lifecycle history.');
+  if(value.archivedAt!==undefined&&(typeof value.archivedAt!=='string'||!Number.isFinite(Date.parse(value.archivedAt))||new Date(value.archivedAt).toISOString()!==value.archivedAt)) throw Error('Invalid archive timestamp.');
   if (!PROJECT_STATUSES.includes(value.status) || typeof value.pinned !== 'boolean') throw new Error('Invalid project state.');
   for (const key of ['createdAt', 'updatedAt']) if (typeof value[key] !== 'string' || !Number.isFinite(Date.parse(value[key])) || new Date(value[key]).toISOString() !== value[key]) throw new Error('Invalid project timestamp.');
   if (value.updatedAt < value.createdAt) throw new Error('Invalid project chronology.');

@@ -186,3 +186,13 @@ test('unrelated person IDs cannot be used to discover or implicitly enroll priva
   assert.equal((await f.store.snapshot(f.b)).directory.some(person => person.id === id), false);
   await assert.rejects(f.store.execute(f.b, { action: 'add-project-member', principalId: id, role: 'guest' }), /visible in this project/);
 });
+
+test('revocation IPC binds native actor and project and restores immutable receipts after restart',async t=>{
+ const f=await fixture(t),id=await person(f.store,f.a),handlers=new Map();
+ const setup=()=>installCollaboration({ipcMain:{handle:(name,value)=>handlers.set(name,value)},trusted:event=>{if(!event.local)throw Error('Untrusted');},registryFile:()=>f.file,getProjects:f.getProjects});setup();
+ const call=(action,projectId,command,event={local:true})=>handlers.get('workspace:collaboration')(event,action,projectId,command);
+ const snapshot=await call('snapshot',f.a),command={action:'change-project-member',principalId:id,remove:true,operationId:randomUUID(),authorityRevision:snapshot.authorityRevision};
+ await assert.rejects(call('execute',f.a,command,{local:false}),/Untrusted/);await assert.rejects(call('execute',f.a,{...command,actorId:f.owner}),/Unsupported/);
+ const receipt=(await call('execute',f.a,command)).revocationReceipt;assert.equal(receipt.actorId,f.owner);assert.equal(receipt.projectId,f.a);
+ setup();assert.deepEqual((await call('execute',f.a,command)).revocationReceipt,receipt);assert.deepEqual((await call('snapshot',f.a)).revocationReceipts,[receipt]);assert.deepEqual((await call('snapshot',f.b)).revocationReceipts,[]);
+});
